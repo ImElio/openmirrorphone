@@ -17,7 +17,7 @@
 
 #include "theme.h"
 
-#include "settings.h"
+#include "preferences/settings.h"
 
 #include <commctrl.h>
 #include <dwmapi.h>

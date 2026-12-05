@@ -352,7 +352,7 @@ def main():
         out.append(f'ICON({name},')
         out += [f'    "{r}"' for r in rows]
         out.append(')')
-    Path(__file__).resolve().parent.parent.joinpath('src', 'icons_data.inc').write_text('\n'.join(out) + '\n')
+    Path(__file__).resolve().parent.parent.joinpath('src', 'windows_ui', 'icons_data.inc').write_text('\n'.join(out) + '\n')
 
     if len(sys.argv) > 1:  # preview: icons enlarged 6x on light and dark backgrounds
         scale, pad = 6, 8

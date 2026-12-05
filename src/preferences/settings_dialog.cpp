@@ -17,16 +17,16 @@
 
 #include "settings_dialog.h"
 
-#include "android_receiver.h"
-#include "icons.h"
+#include "android_mirroring/android_receiver.h"
+#include "windows_ui/icons.h"
 #include "network.h"
-#include "paypal_banner.h"
-#include "resource.h"
-#include "sessions.h"
+#include "windows_ui/paypal_banner.h"
+#include "win32_resources/resource.h"
+#include "recording/sessions.h"
 #include "settings.h"
-#include "theme.h"
-#include "update_dialog.h"
-#include "updater.h"
+#include "windows_ui/theme.h"
+#include "software_update/update_dialog.h"
+#include "software_update/updater.h"
 #include "qrcodegen.hpp"
 
 #include <windows.h>

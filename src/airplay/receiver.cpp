@@ -17,16 +17,18 @@
 
 #include "receiver.h"
 
-#include "audio_player.h"
-#include "recorder.h"
-#include "settings.h"
-#include "video_decoder.h"
+#include "playback/audio_player.h"
+#include "recording/recorder.h"
+#include "preferences/settings.h"
+#include "playback/video_decoder.h"
 
 extern "C" {
 #include "dnssd.h"
 #include "logger.h"
 #include "raop.h"
 }
+#undef DNSSD_API
+#include <dns_sd.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -183,6 +185,7 @@ Receiver::Receiver(VideoDecoder &video, AudioPlayer &audio, Recorder &recorder, 
 Receiver::~Receiver() { stop(); }
 
 bool Receiver::start(const std::string &name, const std::string &mac, const std::string &key_file) {
+    bonjour_unavailable_ = false;
     name_ = name;
     mac_ = mac;
     key_file_ = key_file;
@@ -191,6 +194,7 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     std::vector<char> hw = parse_mac(mac);
     dnssd_ = dnssd_init(name.c_str(), static_cast<int>(name.size()), hw.data(), static_cast<int>(hw.size()), 0, &err);
     if (err || !dnssd_) {
+        bonjour_unavailable_ = err == DNSSD_ERROR_LIBNOTFOUND || err == DNSSD_ERROR_PROCNOTFOUND;
         std::fprintf(stderr, "Bonjour (dnssd.dll) not available, error %d. Is the Bonjour service installed?\n", err);
         return false;
     }
@@ -268,6 +272,7 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     raop_set_dnssd(raop_, dnssd_);
 
     if ((err = dnssd_register_raop(dnssd_, port)) || (err = dnssd_register_airplay(dnssd_, port))) {
+        bonjour_unavailable_ = err == kDNSServiceErr_ServiceNotRunning;
         std::fprintf(stderr, "Bonjour registration failed, error %d\n", err);
         return false;
     }

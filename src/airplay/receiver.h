@@ -40,6 +40,7 @@ public:
     ~Receiver();
 
     bool start(const std::string &name, const std::string &mac, const std::string &key_file);
+    bool bonjour_unavailable() const { return bonjour_unavailable_; }
     void stop();
     // Re-advertise under a new name: restarts Bonjour and the AirPlay server with
     // the same device ID and pairing key, so the device list updates within seconds.
@@ -82,6 +83,7 @@ private:
     std::string mac_;
     std::string key_file_;
     bool debug_log_ = false;
+    bool bonjour_unavailable_ = false;
     mutable std::mutex client_mutex_;
     std::string client_name_;
     std::string client_model_;

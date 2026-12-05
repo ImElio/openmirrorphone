@@ -18,9 +18,9 @@
 #include "update_dialog.h"
 
 #include "network.h"
-#include "resource.h"
-#include "icons.h"
-#include "theme.h"
+#include "win32_resources/resource.h"
+#include "windows_ui/icons.h"
+#include "windows_ui/theme.h"
 #include "updater.h"
 
 #include <windows.h>

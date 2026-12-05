@@ -17,10 +17,10 @@
 
 #include "android_receiver.h"
 
-#include "audio_player.h"
+#include "playback/audio_player.h"
 #include "network.h"
-#include "recorder.h"
-#include "video_decoder.h"
+#include "recording/recorder.h"
+#include "playback/video_decoder.h"
 
 #include <algorithm>
 #include <array>

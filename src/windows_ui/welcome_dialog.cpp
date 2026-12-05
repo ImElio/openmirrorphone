@@ -19,7 +19,7 @@
 
 #include "icons.h"
 #include "paypal_banner.h"
-#include "resource.h"
+#include "win32_resources/resource.h"
 #include "theme.h"
 
 #ifndef NOMINMAX

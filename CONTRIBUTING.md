@@ -150,7 +150,7 @@ it comes from is in `third_party/airplay/VERSION`. To update it:
 
 1. Clone UxPlay and copy its `lib/` over `third_party/airplay/`, leaving out `mdnsd/`.
 2. Update `VERSION` with the new commit, and `LICENSE.UxPlay`.
-3. Rebuild and check `src/receiver.cpp`: if `raop_callbacks_t` in `raop.h` has new
+3. Rebuild and check `src/airplay/receiver.cpp`: if `raop_callbacks_t` in `raop.h` has new
    callbacks, add them.
 
 The `CMakeLists.txt` files inside `third_party/airplay` are not used: the libraries are
@@ -169,29 +169,29 @@ cp icons/icon_512.png logo.png
 
 Then build `logo.ico` from the 16, 24, 32, 48, 64, 128 and 256 px versions (for example with
 ImageMagick: `magick icons/icon_16.png icons/icon_24.png ... icons/icon_256.png logo.ico`) and
-rebuild: `src/app.rc` embeds `logo.ico` in the exe.
+rebuild: `src/win32_resources/app.rc` embeds `logo.ico` in the exe.
 
 ## How the code is organised
 
 | Path | Contents |
 |---|---|
 | `src/main.cpp` | SDL2 window, waiting screen, Settings gear button, full screen, keys, main loop |
-| `src/receiver.cpp` | Starts Bonjour and the AirPlay server; receives the core's callbacks and forwards them |
-| `src/video_decoder.cpp` | H.264/H.265 decoding with FFmpeg; keeps only the newest frame |
-| `src/audio_player.cpp` | ALAC/AAC decoding, conversion to 16-bit PCM, SDL audio output selection and queue |
-| `src/screenshot.cpp` | Converts the newest decoded video frame to a PNG in the Pictures folder |
-| `src/recorder.cpp` | MP4 recording: H.264 remuxed as is, audio re-encoded to AAC-LC |
-| `src/sessions.cpp` | Session history in `%APPDATA%\OpenMirrorPhone\sessions.tsv`; renames recordings |
-| `src/settings.cpp` | Receiver name saved in `%APPDATA%\OpenMirrorPhone\settings.ini` |
-| `src/settings_dialog.cpp` | Native Settings dialog (name, session list, updates) and About box |
-| `src/updater.cpp` | Reads GitHub Releases, downloads the zip, swaps the app's files, restarts |
-| `src/update_dialog.cpp` | "Update available" (with download progress) and "What's New" dialogs |
-| `src/welcome_dialog.cpp` | First-launch Welcome window with the PayPal donate button |
-| `src/paypal_banner.cpp` | Loads and draws the PayPal button used by Welcome and Settings |
-| `src/theme.cpp` | Light and dark theme: colours, dark title bars, dark controls |
+| `src/airplay/receiver.cpp` | Starts Bonjour and the AirPlay server; receives the core's callbacks and forwards them |
+| `src/playback/video_decoder.cpp` | H.264/H.265 decoding with FFmpeg; keeps only the newest frame |
+| `src/playback/audio_player.cpp` | ALAC/AAC decoding, conversion to 16-bit PCM, SDL audio output selection and queue |
+| `src/recording/screenshot.cpp` | Converts the newest decoded video frame to a PNG in the Pictures folder |
+| `src/recording/recorder.cpp` | MP4 recording: H.264 remuxed as is, audio re-encoded to AAC-LC |
+| `src/recording/sessions.cpp` | Session history in `%APPDATA%\OpenMirrorPhone\sessions.tsv`; renames recordings |
+| `src/preferences/settings.cpp` | Receiver name saved in `%APPDATA%\OpenMirrorPhone\settings.ini` |
+| `src/preferences/settings_dialog.cpp` | Native Settings dialog (name, session list, updates) and About box |
+| `src/software_update/updater.cpp` | Reads GitHub Releases, downloads the zip, swaps the app's files, restarts |
+| `src/software_update/update_dialog.cpp` | "Update available" (with download progress) and "What's New" dialogs |
+| `src/windows_ui/welcome_dialog.cpp` | First-launch Welcome window with the PayPal donate button |
+| `src/windows_ui/paypal_banner.cpp` | Loads and draws the PayPal button used by Welcome and Settings |
+| `src/windows_ui/theme.cpp` | Light and dark theme: colours, dark title bars, dark controls |
 | `src/network.cpp` | MAC address (receiver ID), PC name, data and video folders, UTF-8/UTF-16 helpers |
-| `src/app.rc`, `src/resource.h` | Icon, manifest, dialog layouts, version info |
-| `src/app.manifest` | Enables Common Controls 6, so the dialog has the native Windows 10/11 look |
+| `src/win32_resources/app.rc`, `src/win32_resources/resource.h` | Icon, manifest, dialog layouts, version info |
+| `src/win32_resources/app.manifest` | Enables Common Controls 6, so the dialog has the native Windows 10/11 look |
 | `third_party/airplay/` | UxPlay's AirPlay core (GPLv3); commit in `VERSION` |
 | `third_party/bonjour/dns_sd.h` | Bonjour API header (Apple, BSD licence) |
 | `assets/` | Brand kit: logo, icons, GitHub images |
@@ -299,12 +299,12 @@ stand for wireless mirroring.
 |---|---|
 | `assets/logo.svg` | Vector logo, source of every other size |
 | `assets/logo.png` | 512×512 PNG |
-| `assets/logo.ico` | Icon of `OpenMirrorPhone.exe` (16 to 256 px, embedded by `src/app.rc`) |
+| `assets/logo.ico` | Icon of `OpenMirrorPhone.exe` (16 to 256 px, embedded by `src/win32_resources/app.rc`) |
 | `assets/icons/icon_*.png` | PNGs from 16 to 1024 px |
 | `assets/github/logo-wordmark.svg` | Logo and name, dark text: README header in light theme |
 | `assets/github/logo-wordmark-dark.svg` | Same with light text: README header in dark theme |
 | `assets/github/approved-concept-original.png` | Original approved concept, for reference |
-| `assets/paypal-donate.png` | Donate button of the Welcome window (embedded by `src/app.rc`) |
+| `assets/paypal-donate.png` | Donate button of the Welcome window (embedded by `src/win32_resources/app.rc`) |
 
 | Colour | Hex | Where |
 |---|---|---|
@@ -328,9 +328,9 @@ This part is for maintainers.
 ### Steps
 
 1. Update the version number in `CMakeLists.txt` (`project(... VERSION x.y.z)`; the app, the
-   updater, the About box and the zip name take it from there), in `src/app.rc`
+   updater, the About box and the zip name take it from there), in `src/win32_resources/app.rc`
    (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`) and in
-   `src/app.manifest` (`assemblyIdentity version`).
+   `src/win32_resources/app.manifest` (`assemblyIdentity version`).
 2. Run `./package.sh`. It builds the app and creates the setup and the zip in `release/`.
 3. Test the setup on a PC other than the build PC (or a clean Windows virtual machine):
    install, run the [testing checklist](#testing-checklist), uninstall.

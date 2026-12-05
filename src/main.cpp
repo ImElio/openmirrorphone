@@ -18,23 +18,24 @@
 // OpenMirrorPhone: an AirPlay screen-mirroring receiver for Windows.
 // Shows an iPhone/iPad/Mac screen in a window on the PC.
 
-#include "audio_player.h"
-#include "android_receiver.h"
-#include "icons.h"
-#include "keybinds.h"
+#include "playback/audio_player.h"
+#include "android_mirroring/android_receiver.h"
+#include "airplay/bonjour_setup.h"
+#include "windows_ui/icons.h"
+#include "preferences/keybinds.h"
 #include "network.h"
-#include "receiver.h"
-#include "recorder.h"
-#include "resource.h"
-#include "sessions.h"
-#include "settings.h"
-#include "settings_dialog.h"
-#include "screenshot.h"
-#include "theme.h"
-#include "update_dialog.h"
-#include "updater.h"
-#include "video_decoder.h"
-#include "welcome_dialog.h"
+#include "airplay/receiver.h"
+#include "recording/recorder.h"
+#include "win32_resources/resource.h"
+#include "recording/sessions.h"
+#include "preferences/settings.h"
+#include "preferences/settings_dialog.h"
+#include "recording/screenshot.h"
+#include "windows_ui/theme.h"
+#include "software_update/update_dialog.h"
+#include "software_update/updater.h"
+#include "playback/video_decoder.h"
+#include "windows_ui/welcome_dialog.h"
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -57,6 +58,7 @@ extern "C" {
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -120,6 +122,8 @@ struct Ui {
     std::string screenshot_notice;
     Uint32 screenshot_notice_until = 0;
     SDL_Texture *gear_icon = nullptr; // settings button, created on first draw
+    float bonjour_install_hover = 0.0f;
+    float bonjour_manual_hover = 0.0f;
 };
 
 // Waiting screen palette: black, like a TV input waiting for a signal.
@@ -141,7 +145,26 @@ int draw_text(Ui &ui, TTF_Font *font, const std::string &text, int x, int y, SDL
     return dst.w;
 }
 
-void draw_idle(Ui &ui, const std::string &name, const std::string &status, const std::string &android_address) {
+enum class BonjourAction { Install, Manual };
+
+SDL_Rect bonjour_button_rect(int w, int h, BonjourAction action) {
+    const int width = std::min(175, std::max(0, (w - 24) / 2));
+    const int left = action == BonjourAction::Install ? w / 2 - width - 4 : w / 2 + 4;
+    return {left, h / 2 + 42, width, 34};
+}
+
+bool bonjour_button_hit(Ui &ui, int x, int y, BonjourAction action) {
+    int w, h, window_w, window_h;
+    SDL_GetRendererOutputSize(ui.renderer, &w, &h);
+    SDL_GetWindowSize(ui.window, &window_w, &window_h);
+    if (window_w <= 0 || window_h <= 0) return false;
+    const SDL_Point point{x * w / window_w, y * h / window_h};
+    const SDL_Rect button = bonjour_button_rect(w, h, action);
+    return SDL_PointInRect(&point, &button);
+}
+
+void draw_idle(Ui &ui, const std::string &name, const std::string &status, const std::string &android_address,
+               bool needs_bonjour, bool installing_bonjour) {
     int w, h;
     SDL_GetRendererOutputSize(ui.renderer, &w, &h);
     SDL_SetRenderDrawColor(ui.renderer, 0, 0, 0, 255);
@@ -149,10 +172,25 @@ void draw_idle(Ui &ui, const std::string &name, const std::string &status, const
 
     int y = h / 2 - 90;
     draw_text(ui, ui.name_font, name, w / 2, y, kName);
-    draw_text(ui, ui.body_font, status, w / 2, y + 86, kStatus);
-    draw_text(ui, ui.body_font, u8"On your iPhone or iPad, open Control Center, tap Screen Mirroring", w / 2, y + 132,
-              kHint);
-    draw_text(ui, ui.body_font, u8"and choose \u201c" + name + u8"\u201d.", w / 2, y + 158, kHint);
+    draw_text(ui, ui.body_font, installing_bonjour ? "Downloading or installing Bonjour..." : status,
+              w / 2, y + 86, kStatus);
+    if (needs_bonjour) {
+        for (auto action : {BonjourAction::Install, BonjourAction::Manual}) {
+            const bool install = action == BonjourAction::Install;
+            SDL_Rect rect = bonjour_button_rect(w, h, action);
+            const float hover = install ? ui.bonjour_install_hover : ui.bonjour_manual_hover;
+            const int base = install && !installing_bonjour ? 83 : 44;
+            const Uint8 shade = static_cast<Uint8>(base + std::lround(40.0f * hover));
+            SDL_SetRenderDrawColor(ui.renderer, shade, shade, shade, 255);
+            SDL_RenderFillRect(ui.renderer, &rect);
+            draw_text(ui, ui.body_font, install ? "Install Bonjour" : "Download manually",
+                      rect.x + rect.w / 2, rect.y + 6, install && installing_bonjour ? kStatus : kName);
+        }
+    } else {
+        draw_text(ui, ui.body_font, "On your iPhone or iPad, open Control Center, tap Screen Mirroring",
+                  w / 2, y + 132, kHint);
+        draw_text(ui, ui.body_font, u8"and choose \u201c" + name + u8"\u201d.", w / 2, y + 158, kHint);
+    }
     if (!android_address.empty()) {
         std::string hint = "Android: enter " + android_address + ":" + std::to_string(AndroidReceiver::kPort)
                          + " in OpenMirrorPhone on your phone.";
@@ -430,7 +468,15 @@ int main(int argc, char **argv) {
     std::string status = kWaiting;
     const std::string receiver_mac = find_mac_address();
     const std::string receiver_key = app_data_dir() + "\\airplay.pem";
-    if (!receiver.start(name, receiver_mac, receiver_key)) status = kNoBonjour;
+    const std::string kAirPlayFailed = "Could not start the AirPlay receiver";
+    if (!receiver.start(name, receiver_mac, receiver_key)) status = kAirPlayFailed;
+    std::future<std::string> bonjour_install;
+    auto start_bonjour_install = [&] {
+        if (bonjour_install.valid()) return;
+        std::packaged_task<std::string()> task(install_bonjour);
+        bonjour_install = task.get_future();
+        std::thread(std::move(task)).detach();
+    };
 
     KeybindSet keybinds = load_keybinds();
 
@@ -475,7 +521,7 @@ int main(int argc, char **argv) {
                 name = previous_name;
                 set_title(ui, name);
                 bool restored = receiver.start(name, receiver_mac, receiver_key);
-                status = restored ? kWaiting : kNoBonjour;
+                status = restored ? kWaiting : kAirPlayFailed;
                 return false;
             }
             name = new_name;
@@ -622,6 +668,9 @@ int main(int argc, char **argv) {
     };
 
     AVFrame *frame = av_frame_alloc();
+    SDL_Cursor *bonjour_hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+    bool bonjour_hand_active = false;
+    Uint32 last_hover_tick = SDL_GetTicks();
     int shown_rec_second = -1;
     while (running) {
         SDL_Event e;
@@ -652,6 +701,15 @@ int main(int argc, char **argv) {
                                              e.key.keysym.scancode, e.key.keysym.mod) &&
                              (SDL_GetWindowFlags(ui.window) & SDL_WINDOW_FULLSCREEN_DESKTOP))
                         toggle_fullscreen(ui);
+                } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && !ui.showing_video &&
+                           receiver.bonjour_unavailable() &&
+                           bonjour_button_hit(ui, e.button.x, e.button.y, BonjourAction::Install)) {
+                    start_bonjour_install();
+                    dirty = true;
+                } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && !ui.showing_video &&
+                           receiver.bonjour_unavailable() &&
+                           bonjour_button_hit(ui, e.button.x, e.button.y, BonjourAction::Manual)) {
+                    shell_open(kBonjourSupportPage);
                 } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT &&
                            settings_button_hit(ui, e.button.x, e.button.y)) {
                     open_settings();
@@ -706,6 +764,21 @@ int main(int argc, char **argv) {
             } while (SDL_PollEvent(&e));
         }
 
+        if (bonjour_install.valid() &&
+            bonjour_install.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            std::string error = bonjour_install.get();
+            if (error.empty() && receiver.bonjour_unavailable()) {
+                receiver.stop();
+                if (receiver.start(name, receiver_mac, receiver_key)) status = kWaiting;
+                else {
+                    status = kAirPlayFailed;
+                    error = "AirPlay could not start after installation. Restart OpenMirrorPhone and try again.";
+                }
+            }
+            if (!error.empty())
+                MessageBoxW(ui.hwnd, to_wide(error).c_str(), L"Bonjour setup", MB_ICONWARNING);
+            dirty = true;
+        }
         if (video.take_frame(frame) && upload_frame(ui, frame)) {
             ui.showing_video = true;
             ui.has_frame = true;
@@ -716,6 +789,31 @@ int main(int argc, char **argv) {
             ui.screenshot_notice.clear();
             dirty = true;
         }
+        const Uint32 now = SDL_GetTicks();
+        const float hover_step = std::min(1.0f, (now - last_hover_tick) / 140.0f);
+        last_hover_tick = now;
+        int mouse_x, mouse_y;
+        SDL_GetMouseState(&mouse_x, &mouse_y);
+        const bool buttons_visible = !ui.showing_video && receiver.bonjour_unavailable();
+        const bool pointer_in_window = buttons_visible && SDL_GetMouseFocus() == ui.window;
+        const bool install_hovered = pointer_in_window && !bonjour_install.valid() &&
+                                     bonjour_button_hit(ui, mouse_x, mouse_y, BonjourAction::Install);
+        const bool manual_hovered = pointer_in_window &&
+                                    bonjour_button_hit(ui, mouse_x, mouse_y, BonjourAction::Manual);
+        auto animate_hover = [&](float &value, bool hovered) {
+            const float next = buttons_visible
+                ? std::clamp(value + (hovered ? hover_step : -hover_step), 0.0f, 1.0f)
+                : 0.0f;
+            dirty |= next != value;
+            value = next;
+        };
+        animate_hover(ui.bonjour_install_hover, install_hovered);
+        animate_hover(ui.bonjour_manual_hover, manual_hovered);
+        const bool show_hand = install_hovered || manual_hovered;
+        if (bonjour_hand && show_hand != bonjour_hand_active) {
+            SDL_SetCursor(show_hand ? bonjour_hand : SDL_GetDefaultCursor());
+            bonjour_hand_active = show_hand;
+        }
         // Keep the REC clock ticking even when the mirrored screen is still.
         int rec_second = recorder.state() == Recorder::State::Recording ? static_cast<int>(recorder.seconds()) : -1;
         if (rec_second != shown_rec_second) {
@@ -724,7 +822,9 @@ int main(int argc, char **argv) {
         }
         if (dirty) {
             if (ui.showing_video) draw_video(ui);
-            else draw_idle(ui, name, status, android_receiver.running() ? android_address : std::string());
+            else draw_idle(ui, name, receiver.bonjour_unavailable() ? kNoBonjour : status,
+                           android_receiver.running() ? android_address : std::string(), receiver.bonjour_unavailable(),
+                           bonjour_install.valid());
             draw_rec(ui, recorder);
             draw_settings_button(ui);
             draw_screenshot_notice(ui);
@@ -734,6 +834,8 @@ int main(int argc, char **argv) {
         if (show_welcome || !whats_new.empty() || !offered.version.empty()) show_pending_update_dialogs();
     }
 
+    if (bonjour_hand_active) SDL_SetCursor(SDL_GetDefaultCursor());
+    if (bonjour_hand) SDL_FreeCursor(bonjour_hand);
     end_session();
     android_receiver.stop();
     receiver.stop();

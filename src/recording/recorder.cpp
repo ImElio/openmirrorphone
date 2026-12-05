@@ -17,7 +17,7 @@
 
 #include "recorder.h"
 
-#include "audio_player.h"
+#include "playback/audio_player.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
