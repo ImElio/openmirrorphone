@@ -69,6 +69,12 @@ Android emulator/device.
 OpenMirrorPhone is licensed under the [GPLv3](LICENSE). By contributing, you agree that your
 contribution is released under the same licence.
 
+Run `python tools/license_headers.py --fix` to add the project header to new
+source files, or run it without arguments to check the headers. Enable the
+repository's pre-commit hook once per clone with
+`git config core.hooksPath .githooks`. When a staged file needs a header, the
+hook adds it to the working copy. Stage the header and retry the commit.
+
 ## Building
 
 ### Environment
