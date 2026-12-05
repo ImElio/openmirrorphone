@@ -97,7 +97,7 @@ logo, `rsvg-convert` (part of `mingw-w64-ucrt-x86_64-librsvg`, already installed
 ./build.sh
 ```
 
-Builds `build/openmirrorphone.exe` **with a console**, so the log is visible. The scripts run
+Builds `builds/build/openmirrorphone.exe` **with a console**, so the log is visible. The scripts run
 from Git Bash or any bash and call the UCRT64 toolchain themselves.
 
 To run it outside MSYS2, the DLLs must be on the PATH:
@@ -109,8 +109,8 @@ PATH="/c/msys64/ucrt64/bin:$PATH" ./build/openmirrorphone.exe -d
 Debug build, to run under gdb:
 
 ```bash
-MSYSTEM=UCRT64 /c/msys64/usr/bin/bash -lc "cmake -S . -B build-dbg -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build-dbg"
-PATH="/c/msys64/ucrt64/bin:$PATH" gdb -ex run --args build-dbg/openmirrorphone.exe -d
+MSYSTEM=UCRT64 /c/msys64/usr/bin/bash -lc "cmake -S . -B builds/build-dbg -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build builds/build-dbg"
+PATH="/c/msys64/ucrt64/bin:$PATH" gdb -ex run --args builds/build-dbg/openmirrorphone.exe -d
 ```
 
 ### Android companion
@@ -128,14 +128,14 @@ setup, current limitations and privacy details.
 
 It makes three things, all named after the version in `project(... VERSION x.y.z)`:
 
-- `dist/`: `OpenMirrorPhone.exe` **without a console** (`-DOPENMIRRORPHONE_GUI=ON`), every DLL
+- `builds/dist/`: `OpenMirrorPhone.exe` **without a console** (`-DOPENMIRRORPHONE_GUI=ON`), every DLL
   it needs and `LICENSE.txt`. The DLLs are found by following the import tables of the exe
   and of each DLL, copying everything MSYS2 provides. It never relies on where Windows would
   load a DLL from on the build PC: a copy that happens to sit in `System32` there would be
   missing on every other PC. The script then checks that nothing is missing and stops if it is.
-- `release/OpenMirrorPhone-<version>-win64.zip`: `dist/` zipped, files at the root. This is the
+- `builds/release/OpenMirrorPhone-<version>-win64.zip`: `builds/dist/` zipped, files at the root. This is the
   portable version and what the auto-updater downloads.
-- `release/OpenMirrorPhone-<version>-setup.exe`: the installer, made with NSIS from
+- `builds/release/OpenMirrorPhone-<version>-setup.exe`: the installer, made with NSIS from
   `installer/OpenMirrorPhone.nsi`. It installs per user in `%LOCALAPPDATA%\Programs` (no
   administrator rights, and a folder the updater can write to), adds a Start menu shortcut,
   registers the uninstaller in Windows' installed apps and offers Apple's Bonjour download
@@ -331,7 +331,7 @@ This part is for maintainers.
    updater, the About box and the zip name take it from there), in `src/win32_resources/app.rc`
    (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`) and in
    `src/win32_resources/app.manifest` (`assemblyIdentity version`).
-2. Run `./package.sh`. It builds the app and creates the setup and the zip in `release/`.
+2. Run `./package.sh`. It builds the app and creates the setup and the zip in `builds/release/`.
 3. Test the setup on a PC other than the build PC (or a clean Windows virtual machine):
    install, run the [testing checklist](#testing-checklist), uninstall.
 4. Tag and publish the release with **both** files attached, the setup for people and the zip
@@ -339,8 +339,8 @@ This part is for maintainers.
 
    ```bash
    git tag v0.1.0 && git push --tags
-   gh release create v0.1.0 release/OpenMirrorPhone-0.1.0-setup.exe release/OpenMirrorPhone-0.1.0-win64.zip \
-     --title "OpenMirrorPhone 0.1.0" --notes-file release/notes-0.1.0.md
+   gh release create v0.1.0 builds/release/OpenMirrorPhone-0.1.0-setup.exe builds/release/OpenMirrorPhone-0.1.0-win64.zip \
+     --title "OpenMirrorPhone 0.1.0" --notes-file builds/release/notes-0.1.0.md
    ```
 
 ### Android companion releases
@@ -351,8 +351,8 @@ Build and test the signed release APK, then attach it to an Android-specific Git
 
 ```bash
 git tag android-v0.1.0
-gh release create android-v0.1.0 release/OpenMirrorPhone-0.1.0-android.apk \
-  --title "OpenMirrorPhone Android 0.1.0" --notes-file release/notes-android-v0.1.0.md
+gh release create android-v0.1.0 builds/release/OpenMirrorPhone-0.1.0-android.apk \
+  --title "OpenMirrorPhone Android 0.1.0" --notes-file builds/release/notes-android-v0.1.0.md
 ```
 
 Keep Windows release tags in the `vX.Y.Z` form and Android tags in the `android-vX.Y.Z` form.
