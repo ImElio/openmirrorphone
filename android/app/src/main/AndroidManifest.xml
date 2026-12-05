@@ -41,23 +41,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
         </activity>
 
         <activity
-            android:name=".ReceiverQrCaptureActivity"
+            android:name=".pairing.ReceiverQrCaptureActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/ScannerTheme" />
 
         <activity
-            android:name=".SettingsActivity"
+            android:name=".preferences.SettingsActivity"
             android:exported="false" />
         <activity
-            android:name=".WhatsNewActivity"
+            android:name=".updates.WhatsNewActivity"
             android:exported="false" />
         <activity
-            android:name=".HelpActivity"
+            android:name=".help.HelpActivity"
             android:exported="false" />
 
         <service
-            android:name=".ScreenCaptureService"
+            android:name=".capture.ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
     </application>

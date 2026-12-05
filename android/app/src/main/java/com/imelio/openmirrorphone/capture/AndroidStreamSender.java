@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.capture;
 
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;

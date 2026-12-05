@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.capture;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -33,6 +33,8 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.WindowManager;
+
+import com.imelio.openmirrorphone.R;
 
 public final class ScreenCaptureService extends Service {
     private static final String TAG = "OMPCapture";

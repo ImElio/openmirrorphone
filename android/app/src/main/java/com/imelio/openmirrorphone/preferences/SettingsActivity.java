@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.preferences;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
@@ -30,9 +30,13 @@ import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import com.imelio.openmirrorphone.R;
+import com.imelio.openmirrorphone.help.HelpActivity;
+import com.imelio.openmirrorphone.ui.Ui;
+import com.imelio.openmirrorphone.updates.WhatsNewActivity;
+
 /** Settings: help, release notes, and app information. */
 public final class SettingsActivity extends Activity {
-    private static final String PREFS = MainActivity.APP_STATE;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,11 +47,11 @@ public final class SettingsActivity extends Activity {
 
         page.addView(Ui.sectionLabel(this, getString(R.string.settings_capture)), Ui.matchWrap(this, 24));
         addSwitchPreference(page, R.string.setting_capture_audio_title, R.string.setting_capture_audio_text,
-                MainActivity.KEY_CAPTURE_APP_AUDIO, true);
+                AppPreferences.KEY_CAPTURE_APP_AUDIO, true);
         page.addView(Ui.divider(this), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
         addSwitchPreference(page, R.string.setting_remember_address_title, R.string.setting_remember_address_text,
-                MainActivity.KEY_REMEMBER_PC_ADDRESS, true);
+                AppPreferences.KEY_REMEMBER_PC_ADDRESS, true);
 
         // Help
         page.addView(Ui.sectionLabel(this, getString(R.string.help_title)), Ui.matchWrap(this, 24));
@@ -78,7 +82,7 @@ public final class SettingsActivity extends Activity {
 
     private void addSwitchPreference(LinearLayout page, int titleId, int subtitleId,
                                      String key, boolean defaultValue) {
-        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        SharedPreferences preferences = getSharedPreferences(AppPreferences.APP_STATE, MODE_PRIVATE);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -100,8 +104,8 @@ public final class SettingsActivity extends Activity {
         toggle.setChecked(preferences.getBoolean(key, defaultValue));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             preferences.edit().putBoolean(key, checked).apply();
-            if (MainActivity.KEY_REMEMBER_PC_ADDRESS.equals(key) && !checked) {
-                preferences.edit().remove(MainActivity.KEY_PC_ADDRESS).apply();
+            if (AppPreferences.KEY_REMEMBER_PC_ADDRESS.equals(key) && !checked) {
+                preferences.edit().remove(AppPreferences.KEY_PC_ADDRESS).apply();
             }
         });
         row.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,

@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.pairing;
 
 import android.content.Context;
 import android.graphics.Canvas;

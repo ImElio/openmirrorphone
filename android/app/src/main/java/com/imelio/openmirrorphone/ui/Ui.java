@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.ui;
 
 import android.app.Activity;
 import android.content.Context;
@@ -38,24 +38,26 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.imelio.openmirrorphone.R;
+
 
 /** Colours and building blocks shared by the app's screens, which are all built in code. */
-final class Ui {
+public final class Ui {
     // Neutral Android dark palette; the logo provides the only strong colour.
     static final int BACKGROUND = 0xFF121316;
-    static final int TEXT_PRIMARY = 0xFFF2F2F3;
-    static final int TEXT_SECONDARY = 0xFFB4B5B8;
-    static final int TEXT_FAINT = 0xFF85868A;
-    static final int ACCENT = 0xFF66A9FF;
-    static final int GREEN = 0xFF4ADE80;
-    static final int RED = 0xFFFF6B70;
+    public static final int TEXT_PRIMARY = 0xFFF2F2F3;
+    public static final int TEXT_SECONDARY = 0xFFB4B5B8;
+    private static final int TEXT_FAINT = 0xFF85868A;
+    public static final int ACCENT = 0xFF66A9FF;
+    public static final int GREEN = 0xFF4ADE80;
+    public static final int RED = 0xFFFF6B70;
 
     private Ui() {}
 
     /** A plain dark screen with a scrolling page that respects the system bars. */
-    static final class Screen {
-        final FrameLayout root;
-        final LinearLayout page;
+    public static final class Screen {
+        public final FrameLayout root;
+        public final LinearLayout page;
 
         Screen(FrameLayout root, LinearLayout page) {
             this.root = root;
@@ -63,7 +65,7 @@ final class Ui {
         }
     }
 
-    static Screen screen(Activity activity) {
+    public static Screen screen(Activity activity) {
         activity.getWindow().setStatusBarColor(Color.TRANSPARENT);
         activity.getWindow().setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 30) activity.getWindow().setDecorFitsSystemWindows(false);
@@ -101,7 +103,7 @@ final class Ui {
     }
 
     /** Back arrow and title, at the top of the Settings and Help screens. */
-    static View header(Activity activity, String title) {
+    public static View header(Activity activity, String title) {
         LinearLayout bar = new LinearLayout(activity);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -115,7 +117,7 @@ final class Ui {
     }
 
     /** A borderless icon button with a subtle circular touch ripple. */
-    static ImageButton iconButton(Context context, int drawable, String description) {
+    public static ImageButton iconButton(Context context, int drawable, String description) {
         ImageButton button = new ImageButton(context);
         button.setImageResource(drawable);
         button.setContentDescription(description);
@@ -125,7 +127,7 @@ final class Ui {
         return button;
     }
 
-    static LinearLayout group(Context context) {
+    public static LinearLayout group(Context context) {
         LinearLayout group = new LinearLayout(context);
         group.setOrientation(LinearLayout.VERTICAL);
         // Kept as a layout helper for content groups; pages use spacing and dividers instead
@@ -134,7 +136,7 @@ final class Ui {
     }
 
     /** A tappable flat row: icon, title, optional subtitle, and an optional view at the end. */
-    static LinearLayout row(Context context, int icon, String title, String subtitle, View end) {
+    public static LinearLayout row(Context context, int icon, String title, String subtitle, View end) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -161,26 +163,26 @@ final class Ui {
         return row;
     }
 
-    static ImageView chevron(Context context) {
+    public static ImageView chevron(Context context) {
         ImageView view = new ImageView(context);
         view.setImageResource(R.drawable.ic_chevron);
         return view;
     }
 
     /** Small, plain heading above a group of settings. */
-    static TextView sectionLabel(Context context, String label) {
+    public static TextView sectionLabel(Context context, String label) {
         TextView view = text(context, label, 14, TEXT_PRIMARY, Typeface.BOLD);
         view.setPadding(0, 0, 0, dp(context, 6));
         return view;
     }
 
-    static View divider(Context context) {
+    public static View divider(Context context) {
         View divider = new View(context);
         divider.setBackgroundColor(0xFF303135);
         return divider;
     }
 
-    static TextView text(Context context, String value, float size, int color, int style) {
+    public static TextView text(Context context, String value, float size, int color, int style) {
         TextView view = new TextView(context);
         view.setText(value);
         view.setTextSize(size);
@@ -189,46 +191,46 @@ final class Ui {
         return view;
     }
 
-    static LinearLayout column(Context context, View... children) {
+    public static LinearLayout column(Context context, View... children) {
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
         for (View child : children) column.addView(child, matchWrap());
         return column;
     }
 
-    static GradientDrawable roundRect(Context context, int color, int radiusDp) {
+    public static GradientDrawable roundRect(Context context, int color, int radiusDp) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(context, radiusDp));
         return shape;
     }
 
-    static GradientDrawable circle(int color) {
+    public static GradientDrawable circle(int color) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setShape(GradientDrawable.OVAL);
         return shape;
     }
 
-    static RippleDrawable ripple(Drawable content) {
+    public static RippleDrawable ripple(Drawable content) {
         return new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), content, null);
     }
 
-    static LinearLayout.LayoutParams matchWrap() {
+    public static LinearLayout.LayoutParams matchWrap() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    static LinearLayout.LayoutParams matchWrap(Context context, int topMarginDp) {
+    public static LinearLayout.LayoutParams matchWrap(Context context, int topMarginDp) {
         LinearLayout.LayoutParams params = matchWrap();
         params.topMargin = dp(context, topMarginDp);
         return params;
     }
 
-    static FrameLayout.LayoutParams fill() {
+    private static FrameLayout.LayoutParams fill() {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    static String versionName(Context context) {
+    public static String versionName(Context context) {
         try {
             return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
         } catch (Exception e) {
@@ -236,7 +238,7 @@ final class Ui {
         }
     }
 
-    static int dp(Context context, int value) {
+    public static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 }

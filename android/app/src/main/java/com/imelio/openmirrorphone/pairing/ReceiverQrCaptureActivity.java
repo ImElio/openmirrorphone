@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.pairing;
 
 import android.view.View;
 
@@ -24,6 +24,8 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.journeyapps.barcodescanner.CaptureActivity;
 import com.journeyapps.barcodescanner.DecoratedBarcodeView;
+
+import com.imelio.openmirrorphone.R;
 
 /** Portrait QR scanner used to save a Windows receiver address. */
 public final class ReceiverQrCaptureActivity extends CaptureActivity {

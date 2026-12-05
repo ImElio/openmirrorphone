@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.help;
 
 import android.app.Activity;
 import android.graphics.Typeface;
@@ -24,6 +24,9 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import com.imelio.openmirrorphone.R;
+import com.imelio.openmirrorphone.ui.Ui;
 
 /** Help: how Android mirroring will work, what works today, and privacy. */
 public final class HelpActivity extends Activity {

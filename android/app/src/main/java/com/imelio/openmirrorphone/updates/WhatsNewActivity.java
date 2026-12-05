@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.imelio.openmirrorphone;
+package com.imelio.openmirrorphone.updates;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -39,6 +39,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+
+import com.imelio.openmirrorphone.R;
+import com.imelio.openmirrorphone.ui.Ui;
 
 /** Shows release notes for the latest stable Android companion release. */
 public final class WhatsNewActivity extends Activity {

@@ -54,16 +54,19 @@ import android.widget.Toast;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 
+import com.imelio.openmirrorphone.capture.ScreenCaptureService;
+import com.imelio.openmirrorphone.help.HelpActivity;
+import com.imelio.openmirrorphone.pairing.ReceiverQrCaptureActivity;
+import com.imelio.openmirrorphone.preferences.AppPreferences;
+import com.imelio.openmirrorphone.preferences.SettingsActivity;
+import com.imelio.openmirrorphone.ui.Ui;
+
 
 public final class MainActivity extends Activity {
     private static final String PAYPAL_URL = "https://paypal.me/CallMeElio";
     private static final int REQUEST_CAPTURE = 41;
     private static final int REQUEST_NOTIFICATIONS = 42;
     private static final int REQUEST_AUDIO = 43;
-    static final String APP_STATE = "app_state";
-    static final String KEY_PC_ADDRESS = "pc_address";
-    static final String KEY_REMEMBER_PC_ADDRESS = "remember_pc_address";
-    static final String KEY_CAPTURE_APP_AUDIO = "capture_app_audio";
 
     private static final int IDLE_DOT = 0xFF5B6680;
 
@@ -276,8 +279,8 @@ public final class MainActivity extends Activity {
         pcAddress.setTextSize(15);
         pcAddress.setHint(R.string.pc_address_hint);
         pcAddress.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        pcAddress.setText(getPreferences().getBoolean(KEY_REMEMBER_PC_ADDRESS, true)
-                ? getPreferences().getString(KEY_PC_ADDRESS, "") : "");
+        pcAddress.setText(getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)
+                ? getPreferences().getString(AppPreferences.KEY_PC_ADDRESS, "") : "");
         LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f);
         addressParams.topMargin = Ui.dp(this, 8);
         addressParams.rightMargin = Ui.dp(this, 8);
@@ -326,10 +329,10 @@ public final class MainActivity extends Activity {
             setCaptureState(false, getString(R.string.pc_address_required));
             return;
         }
-        if (getPreferences().getBoolean(KEY_REMEMBER_PC_ADDRESS, true)) {
-            getPreferences().edit().putString(KEY_PC_ADDRESS, host).apply();
+        if (getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
+            getPreferences().edit().putString(AppPreferences.KEY_PC_ADDRESS, host).apply();
         } else {
-            getPreferences().edit().remove(KEY_PC_ADDRESS).apply();
+            getPreferences().edit().remove(AppPreferences.KEY_PC_ADDRESS).apply();
         }
         if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
@@ -349,7 +352,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestAudioPermission() {
-        if (!getPreferences().getBoolean(KEY_CAPTURE_APP_AUDIO, true)) {
+        if (!getPreferences().getBoolean(AppPreferences.KEY_CAPTURE_APP_AUDIO, true)) {
             captureAudio = false;
             requestProjectionPermission();
             return;
@@ -364,13 +367,13 @@ public final class MainActivity extends Activity {
     }
 
     private android.content.SharedPreferences getPreferences() {
-        return getSharedPreferences(APP_STATE, MODE_PRIVATE);
+        return getSharedPreferences(AppPreferences.APP_STATE, MODE_PRIVATE);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (pcAddress != null && !getPreferences().getBoolean(KEY_REMEMBER_PC_ADDRESS, true)) {
+        if (pcAddress != null && !getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
             pcAddress.setText("");
         }
     }
@@ -436,8 +439,8 @@ public final class MainActivity extends Activity {
                 if (isValidReceiverAddress(address)) {
                     pcAddress.setText(address);
                     pcAddress.setError(null);
-                    if (getPreferences().getBoolean(KEY_REMEMBER_PC_ADDRESS, true)) {
-                        getPreferences().edit().putString(KEY_PC_ADDRESS, address).apply();
+                    if (getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
+                        getPreferences().edit().putString(AppPreferences.KEY_PC_ADDRESS, address).apply();
                     }
                     Toast.makeText(this, R.string.scan_qr_saved, Toast.LENGTH_SHORT).show();
                 } else {

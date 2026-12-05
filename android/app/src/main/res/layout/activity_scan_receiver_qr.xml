@@ -32,7 +32,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
         app:zxing_scanner_layout="@layout/openmirror_barcode_scanner"
         app:zxing_use_texture_view="false" />
 
-    <com.imelio.openmirrorphone.QrFrameOverlay
+    <com.imelio.openmirrorphone.pairing.QrFrameOverlay
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no" />
