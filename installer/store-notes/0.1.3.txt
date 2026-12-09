@@ -1,0 +1,20 @@
+Version 0.1.3
+
+Added
+• Android mirroring now requires TLS 1.3 and secure QR pairing. Update the companion to 0.1.1 or later, then scan a new pairing QR in Settings > Android.
+• A dedicated What’s New page in Settings with release notes included in the MSIX. The notes are available offline.
+• Get the Android app from Settings > Android. Scan the download QR with your phone’s camera or download the latest stable APK on your PC.
+• When Android support is enabled, OpenMirrorPhone checks for new companion releases at startup and shows a download QR once per new version.
+• Open Store updates from Settings > Updates to check for available updates in Microsoft Store.
+• When Bonjour is missing, Download manually opens Apple’s official download page.
+
+Changed
+• Copy pairing code confirms when the code is copied to the clipboard.
+• Settings > Updates shows the installed version and the Store updates shortcut.
+• The main window and Settings adjust their text and controls when the Windows display scale changes. The app declares PerMonitorV2 DPI awareness.
+
+Fixed
+• Audio gaps in MP4 recordings of Android mirroring. After aligning the first 44.1 kHz stereo PCM block with the video, the recorder advances by sample count to handle uneven TCP delivery.
+• A hang when disabling the Android receiver while a device is connected. The receiver can stop while waiting for data on TCP port 24862.
+• AirPlay recovery after a connection loss. If the receiver cannot reopen its previous port, it listens on an available port and registers _airplay._tcp and _raop._tcp with Bonjour again.
+• AirPlay releases Bonjour and RAOP resources after a failed startup so the receiver can retry cleanly.

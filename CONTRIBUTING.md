@@ -191,7 +191,7 @@ rebuild: `src/win32_resources/app.rc` embeds `logo.ico` in the exe.
 | `src/windows_ui/theme.cpp` | Light and dark theme: colours, dark title bars, dark controls |
 | `src/network.cpp` | MAC address (receiver ID), PC name, data and video folders, UTF-8/UTF-16 helpers |
 | `src/win32_resources/app.rc`, `src/win32_resources/resource.h` | Icon, manifest, dialog layouts, version info |
-| `src/win32_resources/app.manifest` | Enables Common Controls 6, so the dialog has the native Windows 10/11 look |
+| `src/win32_resources/app.manifest.in` | Win32 manifest template for Common Controls and the application version |
 | `third_party/airplay/` | UxPlay's AirPlay core (GPLv3); commit in `VERSION` |
 | `third_party/bonjour/dns_sd.h` | Bonjour API header (Apple, BSD licence) |
 | `assets/` | Brand kit: logo, icons, GitHub images |
@@ -327,10 +327,9 @@ This part is for maintainers.
 
 ### Steps
 
-1. Update the version number in `CMakeLists.txt` (`project(... VERSION x.y.z)`; the app, the
-   updater, the About box and the zip name take it from there), in `src/win32_resources/app.rc`
-   (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`) and in
-   `src/win32_resources/app.manifest` (`assemblyIdentity version`).
+1. Update the Windows version in `CMakeLists.txt` (`project(... VERSION x.y.z)`).
+   CMake sets the executable metadata and Win32 manifest version. The GitHub archive
+   uses the three-part version and the Store package appends a fourth component of zero.
 2. Run `./package.sh`. It builds the app and creates the setup and the zip in `builds/release/`.
 3. Test the setup on a PC other than the build PC (or a clean Windows virtual machine):
    install, run the [testing checklist](#testing-checklist), uninstall.
@@ -342,6 +341,62 @@ This part is for maintainers.
    gh release create v0.1.0 builds/release/OpenMirrorPhone-0.1.0-setup.exe builds/release/OpenMirrorPhone-0.1.0-win64.zip \
      --title "OpenMirrorPhone 0.1.0" --notes-file builds/release/notes-0.1.0.md
    ```
+
+### Microsoft Store MSIX
+
+The Store release has its own build and publication process. On the Windows build PC,
+install the Windows SDK with MakeAppx in addition to the existing MSYS2 dependencies.
+Use the package identity values from Partner Center:
+
+```powershell
+.\installer\package-msix.ps1 -IdentityName '<Package/Identity/Name>' `
+    -Publisher '<Package/Identity/Publisher>' -PublisherDisplayName '<Publisher display name>' `
+    -PackageVersion '0.1.3.0'
+```
+
+The script builds `OPENMIRRORPHONE_DISTRIBUTION=store`, collects the native DLLs in
+`builds/store-dist/` and creates an unsigned x64 MSIX in `builds/release/`. The
+Store submission uses the real Partner Center identity. Its certification and
+publication are independent of GitHub tags and automatic updates.
+
+Use a zero fourth component and increase the package version for each update
+under the same Store identity. For app version `0.1.3`, the package version is
+`0.1.3.0`. The app version determines the version shown in Settings and the
+default release notes file.
+
+Write Store release notes in UTF-8 under `installer/store-notes/<app-version>.txt`,
+or pass `-ReleaseNotesPath` for notes specific to a package. The packager puts those
+notes inside the MSIX, where the What’s New page reads them offline.
+
+For local testing, build with identity `OpenMirrorPhone.Dev`, publisher
+`CN=OpenMirrorPhone Development` and publisher display name
+`OpenMirrorPhone Development`. Run `installer/sign-dev-msix.ps1 -PackagePath <msix>`
+to produce a signed copy and public certificate in `builds/msix-dev/`. On a test
+PC, verify the certificate's thumbprint and import the public certificate into
+`Cert:\LocalMachine\TrustedPeople` from an elevated PowerShell. Verify the signed
+copy with `signtool verify /pa <signed-msix>`, then install it with
+`Add-AppxPackage -Path <signed-msix>` as the test user.
+
+The manifest runs the same Win32 app as a full-trust desktop process. The package
+includes the FFmpeg and SDL2 dependencies. AirPlay still uses Apple's separately
+installed Bonjour service and opens Apple's support page if it is unavailable.
+The desktop process hosts the AirPlay receiver and, when enabled, the Android
+receiver on TCP port 24862. The package declares no firewall rules.
+
+Before submitting, install the package on a clean Windows PC and run the
+[testing checklist](#testing-checklist). In particular, check the following:
+
+- Confirm Settings → Updates shows the running version and opens the Store updates page.
+  Confirm there is no GitHub update action. Run the same check in a standalone
+  GitHub install and verify it can check for and install updates from GitHub Releases.
+- Confirm Bonjour discovery and incoming AirPlay and Android connections from
+  another device on a private network. Repeat with Bonjour absent and verify the
+  prompt. Check the Windows Firewall prompt and traffic after a package update.
+- Verify settings, pairing and session history persist across a package update.
+  Windows can virtualize AppData for packaged apps. Verify that MP4 recordings and
+  screenshots are accessible in the user's Videos and Pictures folders.
+- Check the executable and package versions match, run Windows App Certification Kit
+  and complete Partner Center validation for the full-trust capability.
 
 ### Android companion releases
 

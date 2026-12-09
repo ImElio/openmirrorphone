@@ -1,0 +1,12 @@
+Version 0.1.2
+
+Added
+• Mirror Android with the companion app, including playback audio for apps that allow capture.
+• Pair the Android companion by scanning the QR code in Settings.
+
+Changed
+• The What’s New page shows the release notes included with this edition.
+• Open the Store updates page directly from Settings.
+
+Fixed
+• Improved audio continuity in MP4 recordings from Android.

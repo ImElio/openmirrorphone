@@ -19,11 +19,38 @@
 # the file to attach to a GitHub release. Usage: ./package.sh
 set -euo pipefail
 cd "$(dirname "$0")"
+distribution=github
+build_dir=builds/build-gui
+dist_dir=builds/dist
+case "${1:-}" in
+    "") ;;
+    --store-payload)
+        distribution=store
+        build_dir=builds/build-store
+        dist_dir=builds/store-dist
+        ;;
+    *) echo "Usage: $0 [--store-payload]" >&2; exit 2 ;;
+esac
 export MSYSTEM=UCRT64
-/c/msys64/usr/bin/bash -lc "cd '$(pwd -W)' && cmake -S . -B builds/build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENMIRRORPHONE_GUI=ON >/dev/null && cmake --build builds/build-gui"
+/c/msys64/usr/bin/bash -lc "cd '$(pwd -W)' && cmake -S . -B $build_dir -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENMIRRORPHONE_GUI=ON -DOPENMIRRORPHONE_DISTRIBUTION=$distribution >/dev/null && cmake --build $build_dir"
 
-rm -rf builds/dist && mkdir -p builds/dist
-cp builds/build-gui/openmirrorphone.exe builds/dist/OpenMirrorPhone.exe
+[[ "$(cd builds && pwd -P)" == "$(pwd -P)/builds" ]] || { echo "package.sh: builds/ must be inside the workspace" >&2; exit 1; }
+work_dir=$(mktemp -d builds/.package-XXXXXX)
+staging="$work_dir/staging"
+previous="$work_dir/previous"
+installed=false
+cleanup() {
+    if [[ -d "$previous" && $installed == false ]]; then
+        if [[ -e "$dist_dir" ]] || ! mv -T -- "$previous" "$dist_dir"; then
+            echo "package.sh: previous distribution preserved at $previous" >&2
+            return
+        fi
+    fi
+    rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+mkdir -- "$staging"
+cp "$build_dir/openmirrorphone.exe" "$staging/OpenMirrorPhone.exe"
 
 # Copy every DLL the exe needs, directly or through other DLLs, that comes from
 # MSYS2. This reads the import tables instead of asking Windows where it would
@@ -34,27 +61,38 @@ imports() { "$UCRT/objdump" -p "$1" | sed -n 's/^\s*DLL Name: //p' | tr -d '\r' 
 declare -A msys     # lower-case DLL name -> file in MSYS2
 for f in "$UCRT"/*.dll; do b=${f##*/}; msys[${b,,}]=$f; done
 declare -A copied
-queue=(builds/dist/OpenMirrorPhone.exe)
+queue=("$staging/OpenMirrorPhone.exe")
 while ((${#queue[@]})); do
     file=${queue[0]}; queue=("${queue[@]:1}")
     while read -r dll; do
         [[ -n ${msys[$dll]:-} && -z ${copied[$dll]:-} ]] || continue
-        cp "${msys[$dll]}" builds/dist/
+        cp "${msys[$dll]}" "$staging/"
         copied[$dll]=1
-        queue+=("builds/dist/${msys[$dll]##*/}")
+        queue+=("$staging/${msys[$dll]##*/}")
     done < <(imports "$file")
 done
-cp third_party/airplay/LICENSE.UxPlay builds/dist/LICENSE.txt
+cp third_party/airplay/LICENSE.UxPlay "$staging/LICENSE.txt"
 
-# Safety check: every import that MSYS2 provides must now be in builds/dist/.
+# Safety check: every import that MSYS2 provides must now be in the distribution folder.
 missing=0
-for f in builds/dist/*.exe builds/dist/*.dll; do
+for f in "$staging"/*.exe "$staging"/*.dll; do
     while read -r dll; do
         if [[ -n ${msys[$dll]:-} && -z ${copied[$dll]:-} ]]; then echo "MISSING: $dll (needed by $f)"; missing=1; fi
     done < <(imports "$f")
 done
-((missing == 0)) || { echo "package.sh: builds/dist/ is incomplete" >&2; exit 1; }
-echo "builds/dist/: $(ls builds/dist | wc -l) files, $(du -sh builds/dist | cut -f1)"
+((missing == 0)) || { echo "package.sh: $dist_dir/ is incomplete" >&2; exit 1; }
+if [[ -e "$dist_dir" ]]; then
+    [[ -d "$dist_dir" && ! -L "$dist_dir" ]] || { echo "package.sh: invalid output directory $dist_dir" >&2; exit 1; }
+    if ! mv -T -- "$dist_dir" "$previous"; then
+        echo "package.sh: could not replace $dist_dir; close the app if it is running" >&2
+        exit 1
+    fi
+fi
+mv -T -- "$staging" "$dist_dir"
+installed=true
+echo "$dist_dir/: $(ls "$dist_dir" | wc -l) files, $(du -sh "$dist_dir" | cut -f1)"
+
+[[ $distribution == github ]] || exit 0
 
 # The version comes from project(... VERSION x.y.z) in CMakeLists.txt.
 version=$(sed -n 's/^project(OpenMirrorPhone VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
