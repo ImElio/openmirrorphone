@@ -6,19 +6,18 @@ receiver. It is an early preview and is distributed separately from the Windows 
 ## Set up
 
 1. Start OpenMirrorPhone on Windows and open **Settings > Android**.
-2. Turn on **Enable Android support**, then copy the address shown there.
+2. Turn on **Enable Android support** to display a secure pairing QR.
 3. Install and open this companion app on Android. Tap **Scan QR** and scan the code in Windows
-   **Settings > Android**. This saves the PC address; it does not start screen sharing. With
-   **Remember PC address** enabled, it stays saved for next time. You can also enter the address
-   manually.
+   **Settings > Android**. You can also copy the pairing code in Windows and paste it in the
+   companion's PC address field. Pairing prepares the connection without starting capture.
 4. When ready to share, tap **Start capture**, approve Android's screen-sharing prompt, and allow playback-audio access
    if **Stream app audio** is enabled in Settings.
 5. Keep the selected app open to mirror it. If you leave it, the PC and phone show a notice;
    return to the selected app to resume.
 6. Stop sharing from the Android app or its foreground notification.
 
-Connect the phone and PC to the same trusted local network. For the Android emulator, use
-`10.0.2.2:24862`. On Android 13 and newer, allow notifications to see the persistent Stop action
+Connect the phone and PC to the same trusted local network. For the Android emulator, pair
+first and then edit the receiver address to `10.0.2.2:24862`. On Android 13 and newer, allow notifications to see the persistent Stop action
 and status updates while the app is in the background. Denying notification permission does not
 prevent screen sharing; stop it from the app or the Windows receiver instead.
 
@@ -29,8 +28,8 @@ prevent screen sharing; stop it from the app or the Windows receiver instead.
   PC discovery is not available yet.
 - The Windows receiver is off by default and listens on TCP port 24862 only after you enable it
   in **Settings > Android**.
-- There is no PIN, sender authentication or encryption. Any device on the same network can connect
-  while Android support is enabled. Turn it off when you are not using it.
+- The receiver requires TLS 1.3 and a pairing code. The code is valid while that Windows
+  receiver is running. Re-pair if you restart it or reopen the Android activity.
 - The selected-app visibility notice requires Android 14 or newer. On older Android versions,
   screen capture continues according to the system's sharing behavior.
 
@@ -84,6 +83,6 @@ Android asks for screen-capture approval each time sharing starts. When **Stream
 enabled, Android separately asks for audio permission. Audio permission is used for app playback
 capture, not microphone recording. Captured
 video and supported app audio are sent directly to the PC address entered in the app; the
-companion does not save or upload them. Source apps can block audio capture. The local-network
-stream is not encrypted or authenticated. Use a trusted network and disable Android support in
-Windows when finished.
+companion does not save or upload them. Source apps can block audio capture. Before sending
+the stream, the companion verifies the PC certificate from the pairing code and authenticates
+over TLS 1.3. Share that code only with devices you trust.

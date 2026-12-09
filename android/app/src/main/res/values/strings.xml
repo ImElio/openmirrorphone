@@ -24,7 +24,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
     <string name="home_title">Your phone,\non your PC.</string>
     <string name="home_subtitle">Mirror this Android screen to OpenMirrorPhone on Windows. No account needed.</string>
     <string name="capture_title">Screen capture</string>
-    <string name="capture_description">Scan the QR code in Windows to save this PC, or enter its address. Tap Start capture when you are ready to share. Supported app audio can stream too; the microphone is not captured.</string>
+    <string name="capture_description">Scan the pairing QR in Windows or paste its pairing code below. Tap Start capture when you are ready to share. Supported app audio can stream too; the microphone is not captured.</string>
     <string name="home_help_link">How does it work?</string>
 
     <!-- Help -->
@@ -37,9 +37,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
     <string name="step_3_title">Tap Start capture and approve</string>
     <string name="step_3_text">Android asks before anything on screen is captured.</string>
     <string name="help_today_title">What works today</string>
-    <string name="help_today_text">Open the Windows receiver and scan its QR code here to save the PC address. This does not start sharing. Tap Start capture when ready, then approve Android screen sharing and, if enabled, audio capture. Video and supported app audio stream over your local network. Automatic PC discovery is not included yet; some apps may block audio capture.</string>
+    <string name="help_today_text">Open the Windows receiver and scan its pairing QR code here or paste the pairing code. This does not start sharing. Tap Start capture when ready, then approve Android screen sharing and, if enabled, audio capture. Video and supported app audio stream over your local network. Automatic PC discovery is not included yet; some apps may block audio capture.</string>
     <string name="help_privacy_title">Privacy</string>
-    <string name="help_privacy_text">Android asks before screen capture starts. When Stream app audio is enabled, it requests audio permission for app playback capture, not microphone recording. Captured screen and supported app audio go directly to the PC on your local network and are not encrypted. Use a trusted network. A persistent notification lets you stop sharing.</string>
+    <string name="help_privacy_text">Android asks before screen capture starts. When Stream app audio is enabled, it requests audio permission for app playback capture, not microphone recording. Captured screen and supported app audio go directly to the paired PC over an encrypted TLS connection on your local network. A persistent notification lets you stop sharing.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -93,16 +93,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
     <string name="status_connecting_to_pc">Connecting to the PC…</string>
     <string name="status_connection_failed">Could not connect to the PC.</string>
     <string name="status_pc_address_missing">Enter the PC address shown in OpenMirrorPhone.</string>
-    <string name="pc_address_label">Windows PC address</string>
-    <string name="pc_address_hint">IP address:port</string>
+    <string name="pc_address_label">Windows pairing</string>
+    <string name="pc_address_hint">Paste pairing code or scan QR</string>
     <string name="pc_address_required">Enter the PC address shown in OpenMirrorPhone.</string><string name="status_waiting_for_approval">Waiting for Android’s approval…</string>
     <string name="action_scan_qr">Scan QR</string>
     <string name="scan_qr_prompt">Scan the QR code shown in OpenMirrorPhone for Windows.</string>
     <string name="scan_qr_title">Connect to a PC</string>
     <string name="scan_qr_instruction">Place the QR code inside the square</string>
     <string name="action_close_scanner">Close QR scanner</string>
-    <string name="scan_qr_saved">PC saved. Tap Start capture when you are ready.</string>
-    <string name="scan_qr_invalid">This QR code is not a valid OpenMirrorPhone receiver address.</string>
+    <string name="scan_qr_saved">Pairing code received. Tap Start capture when you are ready.</string>
+    <string name="scan_qr_invalid">Use a secure pairing QR or code from the latest OpenMirrorPhone for Windows.</string>
+    <string name="secure_pairing_required">Scan the QR or use Copy pairing code on Windows. The IP address alone cannot pair.</string>
+    <string name="secure_pairing_failed">Secure pairing failed. Scan a new QR from the PC and try again.</string>
     <string name="action_test_capture">Start capture</string>
     <string name="action_stop_capture">Stop capture</string>
     <string name="action_waiting_for_approval">Waiting for approval…</string>

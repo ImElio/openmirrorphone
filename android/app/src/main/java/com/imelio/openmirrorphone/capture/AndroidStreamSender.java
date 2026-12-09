@@ -35,14 +35,22 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Surface;
 
+import com.imelio.openmirrorphone.R;
+import com.imelio.openmirrorphone.pairing.ReceiverPairing;
+
 import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSocket;
 
 /** Encodes the projected display as H.264 and sends access units over the local network. */
 final class AndroidStreamSender {
@@ -65,6 +73,7 @@ final class AndroidStreamSender {
     private final Context context;
     private final DisplayMetrics metrics;
     private final String host;
+    private final ReceiverPairing pairing;
     private final Listener listener;
     private final boolean captureAudio;
     private volatile boolean stopped;
@@ -76,12 +85,13 @@ final class AndroidStreamSender {
     private final AtomicInteger capturedContentVisible = new AtomicInteger(-1);
     private Thread worker;
 
-    AndroidStreamSender(Context context, MediaProjection projection, DisplayMetrics metrics, String host,
+    AndroidStreamSender(Context context, MediaProjection projection, DisplayMetrics metrics, String host, ReceiverPairing pairing,
                         boolean captureAudio, Listener listener) {
         this.context = context.getApplicationContext();
         this.projection = projection;
         this.metrics = metrics;
         this.host = host;
+        this.pairing = pairing;
         this.captureAudio = captureAudio;
         this.listener = listener;
     }
@@ -110,14 +120,20 @@ final class AndroidStreamSender {
         MediaCodec encoder = null;
         Surface input = null;
         VirtualDisplay display = null;
-        try (Socket connection = new Socket()) {
+        try (SSLSocket connection = pairing.openSocket()) {
             socket = connection;
+            if (stopped) return;
+            connection.setEnabledProtocols(new String[]{"TLSv1.3"});
             connection.connect(parseAddress(host), 5000);
             connection.setTcpNoDelay(true);
+            connection.setSoTimeout(8000);
+            connection.startHandshake();
             DataOutputStream output = new DataOutputStream(new BufferedOutputStream(connection.getOutputStream(), 256 * 1024));
-            output.writeBytes("OMPH");
-            output.writeInt(2);
-            output.flush();
+            pairing.writeAuthorization(output);
+            if (new DataInputStream(connection.getInputStream()).readUnsignedByte() != 1) {
+                throw new SSLException("The receiver rejected secure pairing.");
+            }
+            Log.i(TAG, "Secure receiver authorized (" + connection.getSession().getProtocol() + ")");
             if (captureAudio) startAudioCapture(output);
 
             boolean emulator = Build.FINGERPRINT.startsWith("generic")
@@ -200,6 +216,8 @@ final class AndroidStreamSender {
                     encoder.releaseOutputBuffer(index, false);
                 }
             }
+        } catch (SSLException | EOFException error) {
+            if (!stopped) listener.onError(context.getString(R.string.secure_pairing_failed));
         } catch (Exception error) {
             if (!stopped) listener.onError(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
         } finally {

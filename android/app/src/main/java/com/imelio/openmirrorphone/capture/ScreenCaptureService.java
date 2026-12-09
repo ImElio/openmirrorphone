@@ -35,6 +35,7 @@ import android.util.Log;
 import android.view.WindowManager;
 
 import com.imelio.openmirrorphone.R;
+import com.imelio.openmirrorphone.pairing.ReceiverPairing;
 
 public final class ScreenCaptureService extends Service {
     private static final String TAG = "OMPCapture";
@@ -46,6 +47,7 @@ public final class ScreenCaptureService extends Service {
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final String EXTRA_RESULT_DATA = "result_data";
     public static final String EXTRA_HOST = "host";
+    public static final String EXTRA_PAIRING = "pairing";
     public static final String EXTRA_CAPTURE_AUDIO = "capture_audio";
 
     private static final String CHANNEL_ID = "screen_capture";
@@ -115,12 +117,17 @@ public final class ScreenCaptureService extends Service {
 
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         String host = intent.getStringExtra(EXTRA_HOST);
+        ReceiverPairing pairing = ReceiverPairing.parse(intent.getStringExtra(EXTRA_PAIRING));
         captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, false)
                 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED;
         audioUnavailable = !captureAudio;
         if (host == null || host.trim().isEmpty()) {
             stopCapture(getString(R.string.status_pc_address_missing));
+            return START_NOT_STICKY;
+        }
+        if (pairing == null) {
+            stopCapture(getString(R.string.secure_pairing_required));
             return START_NOT_STICKY;
         }
         Intent resultData = getResultData(intent);
@@ -137,7 +144,7 @@ public final class ScreenCaptureService extends Service {
                 return START_NOT_STICKY;
             }
             projection.registerCallback(projectionCallback, mainHandler);
-            startCapture(host.trim());
+            startCapture(host.trim(), pairing);
         } catch (RuntimeException error) {
             stopCapture(getString(R.string.status_capture_start_failed, error.getMessage()));
         }
@@ -150,14 +157,14 @@ public final class ScreenCaptureService extends Service {
         return intent.getParcelableExtra(EXTRA_RESULT_DATA);
     }
 
-    private void startCapture(String host) {
+    private void startCapture(String host, ReceiverPairing pairing) {
         stopped = false;
         capturedContentVisible = true;
         DisplayMetrics metrics = new DisplayMetrics();
         WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         windowManager.getDefaultDisplay().getRealMetrics(metrics);
         publishStatus(getString(R.string.status_connecting_to_pc), false);
-        sender = new AndroidStreamSender(getApplicationContext(), projection, metrics, host, captureAudio,
+        sender = new AndroidStreamSender(getApplicationContext(), projection, metrics, host, pairing, captureAudio,
                 new AndroidStreamSender.Listener() {
             @Override public void onConnected() {
                 mainHandler.post(() -> {

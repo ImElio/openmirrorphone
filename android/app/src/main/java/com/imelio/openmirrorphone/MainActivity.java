@@ -57,6 +57,7 @@ import com.google.zxing.integration.android.IntentResult;
 import com.imelio.openmirrorphone.capture.ScreenCaptureService;
 import com.imelio.openmirrorphone.help.HelpActivity;
 import com.imelio.openmirrorphone.pairing.ReceiverQrCaptureActivity;
+import com.imelio.openmirrorphone.pairing.ReceiverPairing;
 import com.imelio.openmirrorphone.preferences.AppPreferences;
 import com.imelio.openmirrorphone.preferences.SettingsActivity;
 import com.imelio.openmirrorphone.ui.Ui;
@@ -76,6 +77,7 @@ public final class MainActivity extends Activity {
     private ObjectAnimator haloPulse;
     private Button captureButton;
     private EditText pcAddress;
+    private String pairingCode;
     private boolean receiverRegistered;
     private boolean captureActive;
     private boolean permissionPending;
@@ -275,6 +277,7 @@ public final class MainActivity extends Activity {
         addressRow.setOrientation(LinearLayout.HORIZONTAL);
         addressRow.setGravity(Gravity.CENTER_VERTICAL);
         pcAddress = new EditText(this);
+        pcAddress.setSaveEnabled(false);
         pcAddress.setSingleLine(true);
         pcAddress.setTextSize(15);
         pcAddress.setHint(R.string.pc_address_hint);
@@ -323,6 +326,21 @@ public final class MainActivity extends Activity {
         styleCaptureButton();
 
         String host = pcAddress.getText().toString().trim();
+        if (host.startsWith("omph1:")) {
+            if (!applyReceiverCode(host)) {
+                permissionPending = false;
+                pcAddress.setError(getString(R.string.scan_qr_invalid));
+                setCaptureState(false, getString(R.string.scan_qr_invalid));
+                return;
+            }
+            host = pcAddress.getText().toString();
+        }
+        if (pairingCode == null) {
+            permissionPending = false;
+            pcAddress.setError(getString(R.string.secure_pairing_required));
+            setCaptureState(false, getString(R.string.secure_pairing_required));
+            return;
+        }
         if (host.isEmpty()) {
             pcAddress.setError(getString(R.string.pc_address_required));
             permissionPending = false;
@@ -373,7 +391,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (pcAddress != null && !getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
+        if (pcAddress != null && pairingCode == null &&
+                !getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
             pcAddress.setText("");
         }
     }
@@ -435,12 +454,9 @@ public final class MainActivity extends Activity {
         IntentResult scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
         if (scan != null) {
             if (scan.getContents() != null) {
-                String address = scan.getContents().trim();
-                if (isValidReceiverAddress(address)) {
-                    pcAddress.setText(address);
-                    pcAddress.setError(null);
+                if (applyReceiverCode(scan.getContents())) {
                     if (getPreferences().getBoolean(AppPreferences.KEY_REMEMBER_PC_ADDRESS, true)) {
-                        getPreferences().edit().putString(AppPreferences.KEY_PC_ADDRESS, address).apply();
+                        getPreferences().edit().putString(AppPreferences.KEY_PC_ADDRESS, pcAddress.getText().toString()).apply();
                     }
                     Toast.makeText(this, R.string.scan_qr_saved, Toast.LENGTH_SHORT).show();
                 } else {
@@ -454,30 +470,27 @@ public final class MainActivity extends Activity {
             setCaptureState(false, getString(R.string.status_capture_permission_denied));
             return;
         }
+        if (pairingCode == null) {
+            setCaptureState(false, getString(R.string.secure_pairing_required));
+            return;
+        }
         Intent service = new Intent(this, ScreenCaptureService.class)
                 .setAction(ScreenCaptureService.ACTION_START)
                 .putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 .putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
                 .putExtra(ScreenCaptureService.EXTRA_HOST, pcAddress.getText().toString().trim())
+                .putExtra(ScreenCaptureService.EXTRA_PAIRING, pairingCode)
                 .putExtra(ScreenCaptureService.EXTRA_CAPTURE_AUDIO, captureAudio);
         startForegroundService(service);
     }
 
-    private static boolean isValidReceiverAddress(String address) {
-        String[] parts = address.split(":", -1);
-        if (parts.length != 2 || parts[0].isEmpty()) return false;
-        String[] octets = parts[0].split("\\.", -1);
-        if (octets.length != 4) return false;
-        try {
-            for (String octet : octets) {
-                int value = Integer.parseInt(octet);
-                if (value < 0 || value > 255) return false;
-            }
-            int port = Integer.parseInt(parts[1]);
-            return port > 0 && port <= 65535;
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
+    private boolean applyReceiverCode(String code) {
+        ReceiverPairing pairing = ReceiverPairing.parse(code);
+        if (pairing == null) return false;
+        pairingCode = code.trim();
+        pcAddress.setText(pairing.address());
+        pcAddress.setError(null);
+        return true;
     }
 
     private void stopCapture() {
