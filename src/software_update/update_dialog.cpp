@@ -16,6 +16,8 @@
  */
 
 #include "update_dialog.h"
+#include "distribution.h"
+#include "release_notes.h"
 
 #include "network.h"
 #include "win32_resources/resource.h"
@@ -117,7 +119,7 @@ INT_PTR CALLBACK update_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         s.bold = CreateFontIndirectW(&lf);
         SendDlgItemMessageW(dlg, IDC_UPD_TITLE, WM_SETFONT, reinterpret_cast<WPARAM>(s.bold), TRUE);
 
-        set_text(dlg, IDC_UPD_NOTES, s.notes);
+        set_release_notes(GetDlgItem(dlg, IDC_UPD_NOTES), s.notes);
         ShowWindow(GetDlgItem(dlg, IDC_UPD_PROGRESS), SW_HIDE);
         if (s.whats_new) {
             SetWindowTextW(dlg, L"What's New");
@@ -182,6 +184,7 @@ INT_PTR CALLBACK update_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 void run(void *parent, DialogState &state) {
+    load_release_notes_control();
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_UPDATE), static_cast<HWND>(parent), update_proc,
@@ -192,6 +195,7 @@ void run(void *parent, DialogState &state) {
 
 UpdateChoice show_update_dialog(void *parent_hwnd, const std::string &new_version, const std::string &notes,
                                 const std::string &zip_url) {
+    if (!github_updates_allowed()) return UpdateChoice::Later;
     DialogState state;
     state.version = new_version;
     state.notes = notes;

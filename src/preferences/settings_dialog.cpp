@@ -18,6 +18,7 @@
 #include "settings_dialog.h"
 
 #include "android_mirroring/android_receiver.h"
+#include "android_mirroring/android_download_dialog.h"
 #include "windows_ui/icons.h"
 #include "network.h"
 #include "windows_ui/paypal_banner.h"
@@ -27,7 +28,8 @@
 #include "windows_ui/theme.h"
 #include "software_update/update_dialog.h"
 #include "software_update/updater.h"
-#include "qrcodegen.hpp"
+#include "software_update/distribution.h"
+#include "software_update/release_notes.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -49,7 +51,12 @@ namespace {
 
 constexpr UINT WM_REFILL = WM_APP + 1;   // refill the list after an in-place edit ends
 constexpr UINT WM_RELEASES = WM_APP + 2; // lParam: ReleasesReply*, from the fetch thread
+constexpr UINT WM_REFRESH_DPI = WM_APP + 3;
+constexpr UINT_PTR kPairingCopyTimer = 1;
+constexpr UINT kPairingCopyFeedbackMs = 2500;
+constexpr wchar_t kPairingCopyLabel[] = L"Copy pairing code";
 constexpr int kSidebarDlu = 112;         // width of the sidebar in app.rc, in dialog units
+enum SettingsPage { General, History, Updates, Android, Keybinds, About, WhatsNew };
 
 enum Column { kColName, kColDate, kColDevice, kColDuration, kColRecording };
 
@@ -65,7 +72,8 @@ struct SettingsState {
     HWND capture_control = nullptr;
     std::vector<Release> releases; // from GitHub, newest first
     Release offer;                 // newer version found by the check, if any
-    std::string android_address;
+    int page = General;
+    std::string android_pairing_code;
 };
 
 // The release list, fetched off the UI thread for the Updates page.
@@ -90,13 +98,26 @@ bool in_sidebar(HWND dlg, HWND control, int sidebar_px) {
     return rc.left < sidebar_px;
 }
 
-// Pixel-art icons of the sidebar pages, in page order.
-const Icon kPageIcons[] = {Icon::Gear, Icon::Clock, Icon::Globe, Icon::Android, Icon::Keyboard, Icon::Info};
+const std::pair<const wchar_t *, Icon> kPages[] = {
+    {L"General", Icon::Gear}, {L"Session history", Icon::Clock}, {L"Updates", Icon::Globe},
+    {L"Android", Icon::Android}, {L"Keybinds", Icon::Keyboard}, {L"About", Icon::Info}
+};
 
 SettingsState &state_of(HWND dlg) { return *reinterpret_cast<SettingsState *>(GetWindowLongPtrW(dlg, DWLP_USER)); }
 SettingsHost &host_of(HWND dlg) { return *state_of(dlg).host; }
 
+void show_android_pairing(HWND dlg) {
+    const auto &state = state_of(dlg);
+    const bool page_visible = state.page == Android;
+    const bool can_pair = !state.android_pairing_code.empty();
+    ShowWindow(GetDlgItem(dlg, IDC_ANDROID_QR), page_visible && can_pair ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(dlg, IDC_ANDROID_QR_HINT), page_visible && !can_pair ? SW_SHOW : SW_HIDE);
+}
+
 void show_page(HWND dlg, int page) {
+    auto &state = state_of(dlg);
+    state.page = page;
+    InvalidateRect(GetDlgItem(dlg, IDC_WHATS_NEW_NAV), nullptr, FALSE);
     static const int general[] = {IDC_GENERAL_TITLE, IDC_GENERAL_INFO,  IDC_RECEIVER_GROUP, IDC_RECEIVER_LABEL,
                                   IDC_NAME,          IDC_APPLY,         IDC_NAME_NOTE,      IDC_WINDOW_GROUP,
                                   IDC_ALWAYS_ON_TOP, IDC_AUDIO_OUTPUT_LABEL, IDC_AUDIO_OUTPUT, IDC_SCREENSHOT,
@@ -104,13 +125,13 @@ void show_page(HWND dlg, int page) {
                                   IDC_APPEARANCE_GROUP, IDC_DARK_THEME};
     static const int history[] = {IDC_HISTORY_TITLE, IDC_HISTORY_INFO, IDC_HISTORY_GROUP, IDC_SESSIONS,
                                   IDC_RENAME,        IDC_PLAY,         IDC_DELETE};
-    static const int updates[] = {IDC_UPDATES_TITLE,     IDC_UPDATES_INFO,  IDC_UPDATES_GROUP,
-                                  IDC_AUTO_UPDATE,       IDC_CHECK_UPDATES_NOW, IDC_UPDATE_STATUS,
-                                  IDC_WHATS_NEW_GROUP,   IDC_WHATS_NEW_TEXT};
-    static const int android[] = {IDC_ANDROID_TITLE, IDC_ANDROID_INFO, IDC_ANDROID_CONNECTION_GROUP,
+    static const int updates[] = {IDC_UPDATES_TITLE, IDC_UPDATES_INFO, IDC_UPDATES_GROUP};
+    static const int github_updates[] = {IDC_UPDATE_PREFERENCES, IDC_AUTO_UPDATE, IDC_UPDATE_STATUS};
+    static const int whats_new[] = {IDC_WHATS_NEW_TITLE, IDC_WHATS_NEW_TEXT};
+    static const int android[] = {IDC_ANDROID_TITLE, IDC_ANDROID_INFO,
                                   IDC_ANDROID_ADDRESS_LABEL, IDC_ANDROID_ADDRESS, IDC_ANDROID_COPY,
-                                  IDC_ANDROID_SETUP_GROUP, IDC_ANDROID_STEPS, IDC_ANDROID_QR,
-                                  IDC_ANDROID_ENABLE, IDC_ANDROID_STATUS};
+                                  IDC_ANDROID_SETUP_GROUP, IDC_ANDROID_STEPS, IDC_ANDROID_GET_APP,
+                                  IDC_ANDROID_ENABLE, IDC_ANDROID_MANUAL_INFO, IDC_ANDROID_QR_CAPTION};
     static const int about[] = {IDC_ABOUT_TITLE,   IDC_ABOUT_INFO,    IDC_ABOUT_GROUP,
                                 IDC_ABOUT_PRODUCT, IDC_ABOUT_VERSION, IDC_ABOUT_DESCRIPTION};
     static const int keybinds[] = {IDC_KEYBINDS_TITLE, IDC_KEYBINDS_INFO, IDC_KEYBINDS_GROUP,
@@ -121,34 +142,44 @@ void show_page(HWND dlg, int page) {
     auto show = [dlg](const int *ids, size_t count, bool visible) {
         for (size_t i = 0; i < count; ++i) ShowWindow(GetDlgItem(dlg, ids[i]), visible ? SW_SHOW : SW_HIDE);
     };
-    show(general, sizeof general / sizeof general[0], page == 0);
-    show(history, sizeof history / sizeof history[0], page == 1);
-    show(updates, sizeof updates / sizeof updates[0], page == 2);
-    show(android, sizeof android / sizeof android[0], page == 3);
-    show(keybinds, sizeof keybinds / sizeof keybinds[0], page == 4);
-    show(about, sizeof about / sizeof about[0], page == 5);
+    show(general, sizeof general / sizeof general[0], page == General);
+    show(history, sizeof history / sizeof history[0], page == History);
+    show(updates, sizeof updates / sizeof updates[0], page == Updates);
+    show(github_updates, sizeof github_updates / sizeof github_updates[0], page == Updates && github_updates_allowed());
+    const bool store = distribution_channel() == Distribution::MicrosoftStore && has_package_identity();
+    ShowWindow(GetDlgItem(dlg, IDC_CHECK_UPDATES_NOW),
+               page == Updates && (store || github_updates_allowed()) ? SW_SHOW : SW_HIDE);
+    show(whats_new, sizeof whats_new / sizeof whats_new[0], page == WhatsNew);
+    if (page == WhatsNew) theme_release_notes(GetDlgItem(dlg, IDC_WHATS_NEW_TEXT));
+    show(android, sizeof android / sizeof android[0], page == Android);
+    show_android_pairing(dlg);
+    show(keybinds, sizeof keybinds / sizeof keybinds[0], page == Keybinds);
+    show(about, sizeof about / sizeof about[0], page == About);
 }
 
 int message(HWND owner, const char *text, UINT flags) {
     return MessageBoxW(owner, to_wide(text).c_str(), L"OpenMirrorPhone", flags);
 }
 
-void copy_text(HWND owner, const std::wstring &text) {
-    if (!OpenClipboard(owner)) return;
-    EmptyClipboard();
+bool copy_text(HWND owner, const std::wstring &text) {
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
-    if (memory) {
-        auto *data = static_cast<wchar_t *>(GlobalLock(memory));
-        if (data) {
-            std::copy(text.begin(), text.end(), data);
-            data[text.size()] = L'\0';
-            GlobalUnlock(memory);
-            if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
-        } else {
-            GlobalFree(memory);
-        }
+    if (!memory) return false;
+    auto *data = static_cast<wchar_t *>(GlobalLock(memory));
+    if (!data) {
+        GlobalFree(memory);
+        return false;
     }
+    std::copy(text.begin(), text.end(), data);
+    data[text.size()] = L'\0';
+    GlobalUnlock(memory);
+    if (!OpenClipboard(owner)) {
+        GlobalFree(memory);
+        return false;
+    }
+    const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
     CloseClipboard();
+    if (!copied) GlobalFree(memory);
+    return copied;
 }
 
 void update_android_controls(HWND dlg) {
@@ -157,14 +188,15 @@ void update_android_controls(HWND dlg) {
     const std::string ip = find_ipv4_address();
     const bool has_address = !ip.empty();
     const std::string address = has_address ? ip + ":" + std::to_string(AndroidReceiver::kPort) : "";
-    state_of(dlg).android_address = enabled ? address : std::string();
+    auto &state = state_of(dlg);
+    state.android_pairing_code = enabled && host.android_pairing_code ? host.android_pairing_code(ip) : std::string();
     SetDlgItemTextW(dlg, IDC_ANDROID_ADDRESS, to_wide(address).c_str());
-    SetDlgItemTextW(dlg, IDC_ANDROID_STATUS,
-                    enabled ? (has_address ? L"Ready for a connection" : L"No active network adapter") : L"Disabled");
+    SetDlgItemTextW(dlg, IDC_ANDROID_QR_HINT, enabled ? L"Connect this PC to your local network."
+                                                    : L"Enable Android support to show the pairing code.");
     CheckDlgButton(dlg, IDC_ANDROID_ENABLE, enabled ? BST_CHECKED : BST_UNCHECKED);
     EnableWindow(GetDlgItem(dlg, IDC_ANDROID_ADDRESS), enabled && has_address);
-    EnableWindow(GetDlgItem(dlg, IDC_ANDROID_COPY), enabled && has_address);
-    ShowWindow(GetDlgItem(dlg, IDC_ANDROID_QR), enabled && has_address ? SW_SHOW : SW_HIDE);
+    EnableWindow(GetDlgItem(dlg, IDC_ANDROID_COPY), !state.android_pairing_code.empty());
+    show_android_pairing(dlg);
     InvalidateRect(GetDlgItem(dlg, IDC_ANDROID_QR), nullptr, TRUE);
 }
 
@@ -334,8 +366,7 @@ void on_releases(HWND dlg, ReleasesReply *reply) {
     if (!reply->ok) {
         SetDlgItemTextW(dlg, IDC_UPDATE_STATUS, to_wide("Could not check for updates: " + reply->error + ".").c_str());
         if (state.releases.empty()) {
-            SetDlgItemTextW(dlg, IDC_WHATS_NEW_TEXT,
-                            to_wide("Could not load the release notes: " + reply->error + ".").c_str());
+            set_release_notes(GetDlgItem(dlg, IDC_WHATS_NEW_TEXT), "Could not load the release notes: " + reply->error + ".");
         }
         delete reply;
         return;
@@ -353,7 +384,7 @@ void on_releases(HWND dlg, ReleasesReply *reply) {
         }
     }
     if (notes.empty()) notes = std::string("No release notes have been published for version ") + OMP_VERSION + " yet.";
-    SetDlgItemTextW(dlg, IDC_WHATS_NEW_TEXT, to_wide(notes).c_str());
+    set_release_notes(GetDlgItem(dlg, IDC_WHATS_NEW_TEXT), notes);
 
     state.offer = Release{};
     for (const Release &r : state.releases) { // newest first
@@ -375,6 +406,14 @@ void on_releases(HWND dlg, ReleasesReply *reply) {
 
 // "Check for updates", or "Install update" once a newer version was found.
 void check_or_install(HWND dlg) {
+    if (distribution_channel() == Distribution::MicrosoftStore && has_package_identity()) {
+        const auto result = ShellExecuteW(dlg, L"open", L"ms-windows-store://downloadsandupdates", nullptr, nullptr,
+                                          SW_SHOWNORMAL);
+        if (reinterpret_cast<INT_PTR>(result) <= 32)
+            message(dlg, "Could not open Microsoft Store.", MB_ICONWARNING);
+        return;
+    }
+    if (!github_updates_allowed()) return;
     SettingsState &state = state_of(dlg);
     if (state.offer.version.empty()) {
         EnableWindow(GetDlgItem(dlg, IDC_CHECK_UPDATES_NOW), FALSE);
@@ -474,32 +513,56 @@ void end_rename(HWND dlg, int row, const wchar_t *text) {
     }
 }
 
+void refresh_dialog_dpi(HWND dlg, SettingsState &state) {
+    HFONT base_font = reinterpret_cast<HFONT>(SendMessageW(dlg, WM_GETFONT, 0, 0));
+    LOGFONTW title_lf{};
+    if (base_font && GetObjectW(base_font, sizeof title_lf, &title_lf)) {
+        title_lf.lfWeight = FW_SEMIBOLD;
+        title_lf.lfHeight = title_lf.lfHeight * 14 / 10;
+        if (HFONT title = CreateFontIndirectW(&title_lf)) {
+            for (int id : {IDC_GENERAL_TITLE, IDC_HISTORY_TITLE, IDC_UPDATES_TITLE, IDC_UPDATES_INFO,
+                           IDC_WHATS_NEW_TITLE, IDC_ANDROID_TITLE,
+                           IDC_KEYBINDS_TITLE, IDC_ABOUT_TITLE, IDC_ABOUT_PRODUCT})
+                SendDlgItemMessageW(dlg, id, WM_SETFONT, reinterpret_cast<WPARAM>(title), TRUE);
+            if (state.title_font) DeleteObject(state.title_font);
+            state.title_font = title;
+        }
+    }
+    RECT sidebar_rc{0, 0, kSidebarDlu, 0};
+    MapDialogRect(dlg, &sidebar_rc);
+    state.sidebar_px = sidebar_rc.right;
+    const UINT dpi = GetDpiForWindow(dlg);
+    SendDlgItemMessageW(dlg, IDC_SETTINGS_NAV, LB_SETITEMHEIGHT, 0,
+                        MulDiv(30, dpi, USER_DEFAULT_SCREEN_DPI));
+}
+
 INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_INITDIALOG: {
         SetWindowLongPtrW(dlg, DWLP_USER, lp);
         SettingsState &state = state_of(dlg);
         SettingsHost &host = host_of(dlg);
-        HFONT base_font = reinterpret_cast<HFONT>(SendMessageW(dlg, WM_GETFONT, 0, 0));
-        LOGFONTW title_lf{};
-        if (base_font && GetObjectW(base_font, sizeof title_lf, &title_lf)) {
-            title_lf.lfWeight = FW_SEMIBOLD;
-            title_lf.lfHeight = title_lf.lfHeight * 14 / 10;
-            state.title_font = CreateFontIndirectW(&title_lf);
-            for (int id : {IDC_GENERAL_TITLE, IDC_HISTORY_TITLE, IDC_UPDATES_TITLE, IDC_ANDROID_TITLE,
-                           IDC_KEYBINDS_TITLE, IDC_ABOUT_TITLE, IDC_ABOUT_PRODUCT})
-                SendDlgItemMessageW(dlg, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.title_font), TRUE);
-        }
-        RECT sidebar_rc{0, 0, kSidebarDlu, 0};
-        MapDialogRect(dlg, &sidebar_rc);
-        state.sidebar_px = sidebar_rc.right;
+        refresh_dialog_dpi(dlg, state);
         SendDlgItemMessageW(dlg, IDC_NAME, EM_LIMITTEXT, 50, 0);
         SetDlgItemTextW(dlg, IDC_NAME, to_wide(host.current_name()).c_str());
         state.keybinds = host.keybinds;
         display_keybinds(dlg, state.keybinds);
         for (int id : kKeybindControls)
             SetWindowSubclass(GetDlgItem(dlg, id), keybind_edit_proc, 1, reinterpret_cast<DWORD_PTR>(dlg));
-        CheckDlgButton(dlg, IDC_AUTO_UPDATE, load_setting("auto_update") != "0" ? BST_CHECKED : BST_UNCHECKED);
+        const bool github_updates = github_updates_allowed();
+        SetDlgItemTextW(dlg, IDC_UPDATES_INFO, (L"Version " + to_wide(OMP_VERSION)).c_str());
+        CheckDlgButton(dlg, IDC_AUTO_UPDATE, github_updates && load_setting("auto_update") != "0" ? BST_CHECKED : BST_UNCHECKED);
+        if (!github_updates) {
+            EnableWindow(GetDlgItem(dlg, IDC_AUTO_UPDATE), FALSE);
+            SetDlgItemTextW(dlg, IDC_CHECK_UPDATES_NOW, L"Open Store updates");
+            RECT group{124, 28, 422, 88}, button{136, 66, 248, 82};
+            MapDialogRect(dlg, &group);
+            MapDialogRect(dlg, &button);
+            SetWindowPos(GetDlgItem(dlg, IDC_UPDATES_GROUP), nullptr, group.left, group.top,
+                         group.right - group.left, group.bottom - group.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(GetDlgItem(dlg, IDC_CHECK_UPDATES_NOW), nullptr, button.left, button.top,
+                         button.right - button.left, button.bottom - button.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         CheckDlgButton(dlg, IDC_ALWAYS_ON_TOP, host.always_on_top() ? BST_CHECKED : BST_UNCHECKED);
         HWND audio_combo = GetDlgItem(dlg, IDC_AUDIO_OUTPUT);
         SendMessageW(audio_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"System default"));
@@ -515,9 +578,8 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         SetDlgItemTextW(dlg, IDC_RECORDING, host.recording() ? L"Stop recording" : L"Start recording");
         SetDlgItemTextW(dlg, IDC_ABOUT_VERSION, (L"Version " + to_wide(OMP_VERSION)).c_str());
         update_android_controls(dlg);
-        const wchar_t *pages[] = {L"General", L"Session history", L"Updates", L"Android", L"Keybinds", L"About"};
-        for (const wchar_t *page : pages) SendDlgItemMessageW(dlg, IDC_SETTINGS_NAV, LB_ADDSTRING, 0,
-                                                               reinterpret_cast<LPARAM>(page));
+        for (const auto &page : kPages)
+            SendDlgItemMessageW(dlg, IDC_SETTINGS_NAV, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(page.first));
         HWND navigation = GetDlgItem(dlg, IDC_SETTINGS_NAV);
         LONG_PTR nav_style = GetWindowLongPtrW(navigation, GWL_STYLE);
         SetWindowLongPtrW(navigation, GWL_STYLE, nav_style & ~WS_BORDER);
@@ -534,17 +596,18 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         for (auto [id, icon] : {std::pair{IDC_APPLY, Icon::Check}, {IDC_FULLSCREEN, Icon::Monitor},
                                 {IDC_OPEN_RECORDINGS, Icon::Folder}, {IDC_RENAME, Icon::Pencil},
                                 {IDC_PLAY, Icon::Play}, {IDC_DELETE, Icon::Cross},
-                                {IDC_CHECK_UPDATES_NOW, Icon::Globe}})
+                                {IDC_CHECK_UPDATES_NOW, Icon::Globe}, {IDC_ANDROID_GET_APP, Icon::Download}})
             set_button_icon(dlg, id, icon);
         set_button_icon(dlg, IDC_RECORDING, host.recording() ? Icon::Stop : Icon::Record);
         set_button_icon(dlg, IDC_SCREENSHOT, Icon::Camera);
-        SetDlgItemTextW(dlg, IDC_WHATS_NEW_GROUP, (L"What's new in version " + to_wide(OMP_VERSION)).c_str());
-        SetDlgItemTextW(dlg, IDC_WHATS_NEW_TEXT, L"Loading the release notes…");
+        std::string notes = github_updates ? u8"Loading the release notes…" : bundled_release_notes();
+        if (notes.empty()) notes = "No release notes are included for this version.";
+        set_release_notes(GetDlgItem(dlg, IDC_WHATS_NEW_TEXT), notes);
         init_list(dlg);
         fill_list(dlg, -1);
         show_page(dlg, 0);
         apply_theme(dlg);
-        fetch_releases_for(dlg); // release notes and update status for the Updates page
+        if (github_updates) fetch_releases_for(dlg);
         return TRUE;
     }
     case WM_REFILL:
@@ -553,23 +616,30 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RELEASES:
         on_releases(dlg, reinterpret_cast<ReleasesReply *>(lp));
         return TRUE;
+    case WM_TIMER:
+        if (wp != kPairingCopyTimer) break;
+        KillTimer(dlg, kPairingCopyTimer);
+        SetDlgItemTextW(dlg, IDC_ANDROID_COPY, kPairingCopyLabel);
+        return TRUE;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
+        case IDC_ANDROID_GET_APP:
+            show_android_download_dialog(dlg);
+            return TRUE;
         case IDOK: // Enter
         case IDC_APPLY: apply_name(dlg); return TRUE;
         case IDC_ANDROID_COPY: {
-            const std::string ip = find_ipv4_address();
-            if (ip.empty()) {
-                message(dlg, "No active network address is available. Connect this PC to a network and try again.",
-                        MB_ICONWARNING);
-                return TRUE;
-            }
-            const std::string address = ip + ":" + std::to_string(AndroidReceiver::kPort);
-            copy_text(dlg, to_wide(address));
-            SetDlgItemTextW(dlg, IDC_ANDROID_ADDRESS, to_wide(address).c_str());
+            update_android_controls(dlg);
+            const auto &code = state_of(dlg).android_pairing_code;
+            if (code.empty()) return TRUE;
+            const bool copied = copy_text(dlg, to_wide(code));
+            SetDlgItemTextW(dlg, IDC_ANDROID_COPY, copied ? L"Code copied" : L"Copy failed. Retry");
+            SetTimer(dlg, kPairingCopyTimer, kPairingCopyFeedbackMs, nullptr);
             return TRUE;
         }
         case IDC_ANDROID_ENABLE: {
+            KillTimer(dlg, kPairingCopyTimer);
+            SetDlgItemTextW(dlg, IDC_ANDROID_COPY, kPairingCopyLabel);
             SettingsHost &host = host_of(dlg);
             const bool enable = IsDlgButtonChecked(dlg, IDC_ANDROID_ENABLE) == BST_CHECKED;
             if (!host.set_android_support_enabled || !host.set_android_support_enabled(enable)) {
@@ -595,6 +665,12 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         case IDC_SETTINGS_NAV:
             if (HIWORD(wp) == LBN_SELCHANGE)
                 show_page(dlg, static_cast<int>(SendDlgItemMessageW(dlg, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0)));
+            return TRUE;
+        case IDC_WHATS_NEW_NAV:
+            if (HIWORD(wp) == BN_CLICKED) {
+                SendDlgItemMessageW(dlg, IDC_SETTINGS_NAV, LB_SETCURSEL, static_cast<WPARAM>(-1), 0);
+                show_page(dlg, WhatsNew);
+            }
             return TRUE;
         case IDC_DONATE: open_paypal_page(); return TRUE;
         case IDC_AUDIO_OUTPUT:
@@ -687,19 +763,29 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     }
+    case WM_DPICHANGED:
+        // Let the dialog manager resize the controls first.
+        PostMessageW(dlg, WM_REFRESH_DPI, 0, 0);
+        return FALSE;
+    case WM_REFRESH_DPI:
+        refresh_dialog_dpi(dlg, state_of(dlg));
+        InvalidateRect(dlg, nullptr, TRUE);
+        return TRUE;
     case WM_MEASUREITEM: {
         auto *measure = reinterpret_cast<MEASUREITEMSTRUCT *>(lp);
         if (measure->CtlID == IDC_SETTINGS_NAV) {
-            measure->itemHeight = 30;
+            measure->itemHeight = MulDiv(30, GetDpiForWindow(dlg), USER_DEFAULT_SCREEN_DPI);
             return TRUE;
         }
         break;
     }
     case WM_DRAWITEM:
-        if (wp == IDC_SETTINGS_NAV) {
+        if (wp == IDC_SETTINGS_NAV || wp == IDC_WHATS_NEW_NAV) {
             auto *item = reinterpret_cast<DRAWITEMSTRUCT *>(lp);
-            if (item->itemID == static_cast<UINT>(-1)) return TRUE;
-            const bool selected = (item->itemState & ODS_SELECTED) != 0;
+            const bool whats_new = wp == IDC_WHATS_NEW_NAV;
+            if (!whats_new && item->itemID >= sizeof kPages / sizeof kPages[0]) return TRUE;
+            const bool selected = whats_new ? state_of(dlg).page == WhatsNew || (item->itemState & ODS_SELECTED)
+                                           : (item->itemState & ODS_SELECTED) != 0;
             const ThemeColors &colors = theme_colors();
             FillRect(item->hDC, &item->rcItem, theme_sidebar_brush());
             if (selected) {
@@ -715,17 +801,25 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
                 DeleteObject(fill);
                 DeleteObject(outline);
             }
-            wchar_t label[64]{};
-            SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, reinterpret_cast<LPARAM>(label));
+            wchar_t footer_label[64]{};
+            if (whats_new) GetWindowTextW(item->hwndItem, footer_label, 64);
+            const auto entry = whats_new ? std::pair<const wchar_t *, Icon>{footer_label, Icon::WhatsNew}
+                                         : kPages[item->itemID];
             SetBkMode(item->hDC, TRANSPARENT);
             SetTextColor(item->hDC, colors.text);
             RECT text = item->rcItem;
-            if (item->itemID < sizeof kPageIcons / sizeof kPageIcons[0]) {
-                DrawIconEx(item->hDC, text.left + 10, (text.top + text.bottom - kIconSize) / 2,
-                           icon_handle(kPageIcons[item->itemID]), kIconSize, kIconSize, 0, nullptr, DI_NORMAL);
+            const UINT dpi = GetDpiForWindow(dlg);
+            const int icon_size = MulDiv(kIconSize, dpi, USER_DEFAULT_SCREEN_DPI);
+            DrawIconEx(item->hDC, text.left + MulDiv(10, dpi, USER_DEFAULT_SCREEN_DPI),
+                       (text.top + text.bottom - icon_size) / 2,
+                       icon_handle(entry.second, icon_size), icon_size, icon_size, 0, nullptr, DI_NORMAL);
+            text.left += MulDiv(36, dpi, USER_DEFAULT_SCREEN_DPI);
+            DrawTextW(item->hDC, entry.first, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            if (whats_new && (item->itemState & ODS_FOCUS)) {
+                RECT focus = item->rcItem;
+                InflateRect(&focus, -3, -3);
+                DrawFocusRect(item->hDC, &focus);
             }
-            text.left += 36;
-            DrawTextW(item->hDC, label, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
             return TRUE;
         }
         if (wp == IDC_DONATE) {
@@ -736,37 +830,7 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         if (wp == IDC_ANDROID_QR) {
-            auto *item = reinterpret_cast<DRAWITEMSTRUCT *>(lp);
-            FillRect(item->hDC, &item->rcItem, reinterpret_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-            const std::string &address = state_of(dlg).android_address;
-            if (!address.empty()) {
-                try {
-                    const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(
-                        address.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
-                    const int modules = qr.getSize();
-                    const int side = std::min(item->rcItem.right - item->rcItem.left,
-                                              item->rcItem.bottom - item->rcItem.top) - 12;
-                    const int total = modules + 8; // four-module quiet zone on each side
-                    const int origin_x = item->rcItem.left + ((item->rcItem.right - item->rcItem.left) - side) / 2;
-                    const int origin_y = item->rcItem.top + ((item->rcItem.bottom - item->rcItem.top) - side) / 2;
-                    HBRUSH black = CreateSolidBrush(RGB(0, 0, 0));
-                    for (int y = 0; y < modules; ++y) {
-                        for (int x = 0; x < modules; ++x) {
-                            if (!qr.getModule(x, y)) continue;
-                            RECT module{
-                                origin_x + (x + 4) * side / total,
-                                origin_y + (y + 4) * side / total,
-                                origin_x + (x + 5) * side / total,
-                                origin_y + (y + 5) * side / total,
-                            };
-                            FillRect(item->hDC, &module, black);
-                        }
-                    }
-                    DeleteObject(black);
-                } catch (...) {
-                    // Keep the QR area blank if address encoding fails.
-                }
-            }
+            draw_android_qr(*reinterpret_cast<DRAWITEMSTRUCT *>(lp), state_of(dlg).android_pairing_code);
             return TRUE;
         }
         break;
@@ -808,7 +872,7 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         int id = GetDlgCtrlID(control);
         bool secondary = id == IDC_GENERAL_INFO || id == IDC_HISTORY_INFO || id == IDC_UPDATES_INFO ||
                          id == IDC_ABOUT_INFO || id == IDC_ANDROID_INFO ||
-                         id == IDC_ANDROID_STATUS ||
+                         id == IDC_ANDROID_QR_CAPTION || id == IDC_ANDROID_QR_HINT ||
                          id == IDC_NAME_NOTE || id == IDC_ABOUT_VERSION ||
                          id == IDC_UPDATE_STATUS;
         SetTextColor(dc, secondary ? colors.secondary_text : colors.text);
@@ -833,6 +897,7 @@ INT_PTR CALLBACK settings_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_DESTROY: {
+        KillTimer(dlg, kPairingCopyTimer);
         SettingsState &state = state_of(dlg);
         for (int id : kKeybindControls) RemoveWindowSubclass(GetDlgItem(dlg, id), keybind_edit_proc, 1);
         if (state.title_font) DeleteObject(state.title_font);
@@ -850,6 +915,7 @@ void shell_open(const std::string &utf8_path) {
 }
 
 void show_settings_dialog(void *parent_hwnd, SettingsHost &host) {
+    load_release_notes_control();
     static bool common_controls = false;
     if (!common_controls) {
         INITCOMMONCONTROLSEX icc{sizeof icc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};

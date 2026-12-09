@@ -20,6 +20,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "resource.h"
+#include "version-resource.h"
 
 1 ICON "../../assets/logo.ico"
 1 24 "app.manifest" // RT_MANIFEST
@@ -33,6 +34,7 @@ BEGIN
   // Sidebar (x 0-112): page list, donation, exit. Its width is SIDEBAR_DLU in settings_dialog.cpp.
   LISTBOX       IDC_SETTINGS_NAV, 6, 8, 100, 172,
                 LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | WS_TABSTOP
+  CONTROL       "What's New", IDC_WHATS_NEW_NAV, "Button", BS_OWNERDRAW | WS_TABSTOP, 6, 183, 100, 18
   LTEXT         "Support development", -1, 8, 210, 98, 9
   CONTROL       "", IDC_DONATE, "Button", BS_OWNERDRAW | WS_TABSTOP, 6, 221, 100, 30
 
@@ -73,19 +75,21 @@ BEGIN
   PUSHBUTTON    "Restore defaults", IDC_KEYBINDS_DEFAULTS, 138, 202, 94, 16
 
   // Android setup
-  LTEXT         "Android", IDC_ANDROID_TITLE, 124, 8, 296, 14
-  LTEXT         "Connect the Android companion to this PC over your local network.", IDC_ANDROID_INFO,
-                124, 24, 296, 9
-  AUTOCHECKBOX  "Enable Android support", IDC_ANDROID_ENABLE, 134, 40, 142, 12
-  LTEXT         "Disabled", IDC_ANDROID_STATUS, 280, 42, 132, 9
-  GROUPBOX      "This PC", IDC_ANDROID_CONNECTION_GROUP, 124, 56, 298, 48
-  LTEXT         "Address", IDC_ANDROID_ADDRESS_LABEL, 134, 73, 42, 9
-  EDITTEXT      IDC_ANDROID_ADDRESS, 180, 69, 144, 16, ES_AUTOHSCROLL | ES_READONLY
-  PUSHBUTTON    "&Copy", IDC_ANDROID_COPY, 332, 69, 80, 16
-  GROUPBOX      "Set up screen sharing", IDC_ANDROID_SETUP_GROUP, 124, 110, 298, 112
-  LTEXT         "1. Connect your phone and PC to the same Wi-Fi network.\n\n2. In the Android app, tap Scan QR code and point the camera at the code.\n\n3. Tap Start capture and approve Android's prompts.",
-                IDC_ANDROID_STEPS, 134, 123, 172, 90
-  CONTROL       "", IDC_ANDROID_QR, "STATIC", SS_OWNERDRAW, 318, 122, 90, 90
+  LTEXT         "Android", IDC_ANDROID_TITLE, 124, 8, 160, 14
+  PUSHBUTTON    "Get the Android app", IDC_ANDROID_GET_APP, 296, 8, 126, 16
+  AUTOCHECKBOX  "Enable Android support", IDC_ANDROID_ENABLE, 124, 39, 150, 12
+  GROUPBOX      "Pair your phone", IDC_ANDROID_SETUP_GROUP, 124, 65, 298, 166
+  LTEXT         "Connect both devices to the same Wi-Fi and open OpenMirrorPhone on your phone.",
+                IDC_ANDROID_INFO, 136, 91, 273, 20
+  CTEXT         "Scan a QR code", IDC_ANDROID_QR_CAPTION, 136, 117, 110, 10
+  CONTROL       "", IDC_ANDROID_QR, "STATIC", SS_OWNERDRAW, 136, 132, 110, 70
+  CTEXT         "", IDC_ANDROID_QR_HINT, 136, 152, 110, 30
+  LTEXT         "Or copy the pairing code", IDC_ANDROID_ADDRESS_LABEL, 262, 117, 147, 10
+  LTEXT         "Paste the code from the button below into the Android app.",
+                IDC_ANDROID_MANUAL_INFO, 262, 132, 147, 22
+  EDITTEXT      IDC_ANDROID_ADDRESS, 262, 159, 147, 16, ES_AUTOHSCROLL | ES_READONLY
+  PUSHBUTTON    "Copy pairing code", IDC_ANDROID_COPY, 262, 181, 102, 16
+  LTEXT         "Then tap Start capture and approve screen sharing.", IDC_ANDROID_STEPS, 136, 213, 273, 10
 
   // Session history
   LTEXT         "Session history", IDC_HISTORY_TITLE, 124, 8, 296, 14
@@ -100,21 +104,23 @@ BEGIN
 
   // Updates
   LTEXT         "Updates", IDC_UPDATES_TITLE, 124, 8, 296, 14
-  LTEXT         "Choose how OpenMirrorPhone checks for new versions.", IDC_UPDATES_INFO, 124, 24, 296, 9
-  GROUPBOX      "Update preferences", IDC_UPDATES_GROUP, 124, 40, 298, 60
-  AUTOCHECKBOX  "Check for updates on GitHub when OpenMirrorPhone starts", IDC_AUTO_UPDATE, 134, 56, 278, 10
-  PUSHBUTTON    "&Check for updates", IDC_CHECK_UPDATES_NOW, 134, 76, 90, 16
-  LTEXT         "", IDC_UPDATE_STATUS, 232, 80, 180, 9
-  GROUPBOX      "What's new in this version", IDC_WHATS_NEW_GROUP, 124, 108, 298, 124
-  EDITTEXT      IDC_WHATS_NEW_TEXT, 134, 122, 278, 102,
-                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+  GROUPBOX      "Installed version", IDC_UPDATES_GROUP, 124, 28, 298, 80
+  LTEXT         "", IDC_UPDATES_INFO, 136, 44, 274, 16
+  LTEXT         "Checking for updates...", IDC_UPDATE_STATUS, 136, 63, 274, 20
+  PUSHBUTTON    "&Check for updates", IDC_CHECK_UPDATES_NOW, 136, 87, 112, 16
+  GROUPBOX      "Update preferences", IDC_UPDATE_PREFERENCES, 124, 113, 298, 42
+  AUTOCHECKBOX  "Check for updates when OpenMirrorPhone starts", IDC_AUTO_UPDATE, 136, 129, 274, 12
+  // What's New
+  LTEXT         "What's New", IDC_WHATS_NEW_TITLE, 124, 8, 296, 14
+  CONTROL       "", IDC_WHATS_NEW_TEXT, "RICHEDIT50W",
+                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP | WS_BORDER, 124, 28, 298, 204
 
   // About
   LTEXT         "About", IDC_ABOUT_TITLE, 124, 8, 296, 14
   LTEXT         "The app and the project.", IDC_ABOUT_INFO, 124, 24, 296, 9
   GROUPBOX      "", IDC_ABOUT_GROUP, 124, 40, 298, 92
   LTEXT         "OpenMirrorPhone", IDC_ABOUT_PRODUCT, 134, 56, 278, 16
-  LTEXT         "Version 0.1.2", IDC_ABOUT_VERSION, 134, 74, 278, 9
+  LTEXT         "", IDC_ABOUT_VERSION, 134, 74, 278, 9
   LTEXT         "Mirror iPhone, iPad or Mac over AirPlay, or Android with the companion app.\n\nFree and open source, licensed under the GPLv3.",
                 IDC_ABOUT_DESCRIPTION, 134, 90, 278, 36
 
@@ -127,12 +133,23 @@ CAPTION "Update available"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
   LTEXT         "", IDC_UPD_TITLE, 7, 8, 306, 18
-  EDITTEXT      IDC_UPD_NOTES, 7, 28, 306, 160,
-                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+  CONTROL       "", IDC_UPD_NOTES, "RICHEDIT50W",
+                ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP | WS_BORDER, 7, 28, 306, 160
   CONTROL       "", IDC_UPD_PROGRESS, "msctls_progress32", 0, 7, 192, 306, 10
   PUSHBUTTON    "&Skip this version", IDC_UPD_SKIP, 7, 208, 88, 15
   PUSHBUTTON    "&Later", IDCANCEL, 159, 208, 60, 15
   DEFPUSHBUTTON "&Install and restart", IDOK, 223, 208, 90, 15
+END
+
+IDD_ANDROID_DOWNLOAD DIALOGEX 0, 0, 230, 202
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Get the Android app"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+  LTEXT         "Finding the latest Android version...", IDC_ANDROID_DOWNLOAD_INFO, 12, 12, 206, 26
+  CONTROL       "", IDC_ANDROID_DOWNLOAD_QR, "STATIC", SS_OWNERDRAW, 51, 42, 128, 128
+  PUSHBUTTON    "Download APK on this PC", IDC_ANDROID_DOWNLOAD_APK, 12, 179, 126, 16
+  DEFPUSHBUTTON "Close", IDCANCEL, 158, 179, 60, 16
 END
 
 IDD_WELCOME DIALOGEX 0, 0, 290, 186
@@ -152,8 +169,8 @@ BEGIN
 END
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     0,1,2,0
-PRODUCTVERSION  0,1,2,0
+FILEVERSION     OMP_VERSION_RESOURCE
+PRODUCTVERSION  OMP_VERSION_RESOURCE
 FILEOS          VOS_NT_WINDOWS32
 FILETYPE        VFT_APP
 BEGIN
@@ -163,8 +180,8 @@ BEGIN
     BEGIN
       VALUE "ProductName",      "OpenMirrorPhone"
       VALUE "FileDescription",  "OpenMirrorPhone - screen mirroring receiver"
-      VALUE "FileVersion",      "0.1.2"
-      VALUE "ProductVersion",   "0.1.2"
+      VALUE "FileVersion",      OMP_VERSION
+      VALUE "ProductVersion",   OMP_VERSION
       VALUE "OriginalFilename", "OpenMirrorPhone.exe"
       VALUE "LegalCopyright",   "GPLv3"
     END

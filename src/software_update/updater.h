@@ -36,6 +36,7 @@ struct Release {
 // pre-releases. Blocking: call it off the UI thread. On failure returns false and
 // a short reason in *error.
 bool fetch_releases(std::vector<Release> *releases, std::string *error);
+bool fetch_latest_android_apk(std::string *version, std::string *url, std::string *error);
 
 // -1, 0 or 1, comparing dotted versions numerically ("0.10.0" > "0.9.1").
 int compare_versions(const std::string &a, const std::string &b);

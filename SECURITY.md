@@ -38,6 +38,11 @@ Good to know before you use it:
   networks when the Windows firewall asks.
 - **Encrypted streams.** The screen and sound travel encrypted from the device to the PC,
   using the keys negotiated by the AirPlay handshake.
+- **Android secure pairing.** The companion verifies the Windows receiver's TLS 1.3
+  certificate against the SHA-256 fingerprint in its QR or copied pairing code, then
+  authenticates inside that TLS connection with the code's random 128-bit key. The key
+  and certificate rotate when the Android receiver is restarted. The companion keeps
+  credentials in memory and rejects unverified receivers.
 - **Updates.** The update check and the download use HTTPS to GitHub, and only releases
   published in this repository are installed. The downloaded zip is not separately signed or
   checksummed.

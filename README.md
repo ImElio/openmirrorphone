@@ -92,20 +92,21 @@ the phone stops mirroring.
 ### Android preview
 
 Android uses the OpenMirrorPhone companion app. In Windows, open **Settings > Android** and
-turn on **Enable Android support**. In the Android app, tap **Scan QR** and scan the code shown
-there to save this PC's address; scanning does not start screen sharing. With **Remember PC
-address** enabled, it stays saved for next time. Tap **Start capture** when ready, then approve
-Android's screen-sharing and playback-audio prompts. You can still enter the address manually.
-Keep both devices on the same
-trusted local network. The emulator address is `10.0.2.2:24862`.
+turn on **Enable Android support**. Use Android companion 0.1.1 or later and tap **Scan QR** to
+scan the pairing code shown in Windows. You can also use **Copy pairing code** and paste it into
+the companion's **Windows pairing** field. Tap **Start capture** when ready, then approve Android's
+screen-sharing and playback-audio prompts. Keep both devices on the same trusted local network.
+On the Android emulator, replace the paired address with `10.0.2.2:24862` after scanning.
 
 This preview sends video and supported app playback audio; it does not capture the microphone.
 When **Stream app audio** is enabled, Android asks for audio permission before sharing. Some apps
 may block playback capture, so audio is not guaranteed for every app. Automatic PC discovery is
-not available. While Android support
-is enabled, the PC listens on TCP port 24862. There is no PIN or encryption, so another device on
-the same network can connect. Turn Android support off when you are not using it. The companion
-APK is distributed separately from the Windows installer.
+not available. While Android support is enabled, the PC listens on TCP port 24862 and
+requires TLS 1.3 and a valid pairing code. The companion verifies the receiver certificate
+against the fingerprint in the code before sending any stream data. Share the pairing code
+only with devices you trust. Restarting the receiver invalidates it. The companion remembers
+only the address on disk and requires a fresh scan or code after its activity is recreated.
+The companion APK is distributed separately from the Windows installer.
 
 ### Settings
 
@@ -456,8 +457,7 @@ The file-by-file layout and the design choices are in [CONTRIBUTING.md](CONTRIBU
 
 - One device at a time; a new device takes over from the previous one.
 - No video-by-URL (HLS), no album art or track titles.
-- No PIN or password for AirPlay. When Android support is enabled, its local video and audio
-  connection also has no authentication or encryption; anyone on the same network can connect.
+- No PIN or password for AirPlay.
 - Updates are trusted because they come over HTTPS from the project's GitHub releases; the
   zip is not signed or checksummed. Whoever can publish releases can ship code to every user.
 - The package is about 140 MB, because MSYS2's FFmpeg build includes every codec. An FFmpeg
@@ -475,9 +475,9 @@ Bonjour is missing: install it (see Requirements) and restart the app.
 
 **An Android phone cannot connect.**
 Open **Settings > Android** on the PC and make sure **Enable Android support** is checked. In the
-companion app, tap **Scan QR** and scan the code shown in Windows; this fills the address and
-stores the PC for next time. Tap **Start capture** when ready to share. Both devices must be on the
-same network, and Windows Firewall must
+companion app, tap **Scan QR** and scan the current pairing code shown in Windows. Older
+receivers and companion apps are incompatible with secure pairing. Tap **Start capture**
+when ready to share. Both devices must be on the same network, and Windows Firewall must
 allow OpenMirrorPhone on private networks.
 
 **Choppy video.**

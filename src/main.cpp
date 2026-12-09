@@ -20,6 +20,7 @@
 
 #include "playback/audio_player.h"
 #include "android_mirroring/android_receiver.h"
+#include "android_mirroring/android_download_dialog.h"
 #include "airplay/bonjour_setup.h"
 #include "windows_ui/icons.h"
 #include "preferences/keybinds.h"
@@ -34,6 +35,7 @@
 #include "windows_ui/theme.h"
 #include "software_update/update_dialog.h"
 #include "software_update/updater.h"
+#include "software_update/distribution.h"
 #include "playback/video_decoder.h"
 #include "windows_ui/welcome_dialog.h"
 
@@ -52,6 +54,7 @@ extern "C" {
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +62,7 @@ extern "C" {
 #include <ctime>
 #include <fstream>
 #include <future>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -74,25 +78,15 @@ Uint32 g_receiver_event = 0;
 Uint32 g_update_event = 0;
 Uint32 g_android_visibility_event = 0;
 
-// Why the release list was fetched, and what came back. Sent from the fetch
-// thread to the UI thread as an SDL event (data1).
-enum class FetchPurpose { Startup, CheckNow, WhatsNew };
-struct FetchResult {
-    FetchPurpose purpose;
-    bool ok = false;
-    std::string error;
-    std::vector<Release> releases;
-};
-
-void fetch_releases_async(FetchPurpose purpose) {
-    std::thread([purpose] {
-        auto *result = new FetchResult();
-        result->purpose = purpose;
-        result->ok = fetch_releases(&result->releases, &result->error);
+void fetch_releases_async() {
+    std::thread([] {
+        auto releases = std::make_unique<std::vector<Release>>();
+        std::string error;
+        if (!fetch_releases(releases.get(), &error)) return;
         SDL_Event ev{};
         ev.type = g_update_event;
-        ev.user.data1 = result;
-        if (SDL_PushEvent(&ev) <= 0) delete result;
+        ev.user.data1 = releases.release();
+        if (SDL_PushEvent(&ev) <= 0) delete static_cast<std::vector<Release> *>(ev.user.data1);
     }).detach();
 }
 
@@ -110,6 +104,7 @@ struct Ui {
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;
     HWND hwnd = nullptr;
+    UINT dpi = USER_DEFAULT_SCREEN_DPI;
     SDL_Texture *video = nullptr;
     int tex_w = 0, tex_h = 0;
     Uint32 tex_format = 0;
@@ -125,6 +120,19 @@ struct Ui {
     float bonjour_install_hover = 0.0f;
     float bonjour_manual_hover = 0.0f;
 };
+
+int dpi_pixels(const Ui &ui, int pixels) {
+    return MulDiv(pixels, ui.dpi, USER_DEFAULT_SCREEN_DPI);
+}
+
+bool refresh_dpi(Ui &ui) {
+    const UINT dpi = ui.hwnd ? GetDpiForWindow(ui.hwnd) : USER_DEFAULT_SCREEN_DPI;
+    if (!dpi || dpi == ui.dpi) return false;
+    ui.dpi = dpi;
+    if (ui.name_font) TTF_SetFontSize(ui.name_font, dpi_pixels(ui, 54));
+    if (ui.body_font) TTF_SetFontSize(ui.body_font, dpi_pixels(ui, 18));
+    return true;
+}
 
 // Waiting screen palette: black, like a TV input waiting for a signal.
 const SDL_Color kName{235, 235, 235, 255};
@@ -147,10 +155,14 @@ int draw_text(Ui &ui, TTF_Font *font, const std::string &text, int x, int y, SDL
 
 enum class BonjourAction { Install, Manual };
 
-SDL_Rect bonjour_button_rect(int w, int h, BonjourAction action) {
-    const int width = std::min(175, std::max(0, (w - 24) / 2));
-    const int left = action == BonjourAction::Install ? w / 2 - width - 4 : w / 2 + 4;
-    return {left, h / 2 + 42, width, 34};
+SDL_Rect bonjour_button_rect(const Ui &ui, int w, int h, BonjourAction action) {
+    const int width = std::min(dpi_pixels(ui, 175), std::max(0, (w - dpi_pixels(ui, 24)) / 2));
+    const int y = h / 2 + dpi_pixels(ui, 42);
+    const int height = dpi_pixels(ui, 34);
+    if (!github_updates_allowed()) return {w / 2 - width / 2, y, width, height};
+    const int gap = dpi_pixels(ui, 4);
+    const int left = action == BonjourAction::Install ? w / 2 - width - gap : w / 2 + gap;
+    return {left, y, width, height};
 }
 
 bool bonjour_button_hit(Ui &ui, int x, int y, BonjourAction action) {
@@ -159,42 +171,42 @@ bool bonjour_button_hit(Ui &ui, int x, int y, BonjourAction action) {
     SDL_GetWindowSize(ui.window, &window_w, &window_h);
     if (window_w <= 0 || window_h <= 0) return false;
     const SDL_Point point{x * w / window_w, y * h / window_h};
-    const SDL_Rect button = bonjour_button_rect(w, h, action);
+    const SDL_Rect button = bonjour_button_rect(ui, w, h, action);
     return SDL_PointInRect(&point, &button);
 }
 
-void draw_idle(Ui &ui, const std::string &name, const std::string &status, const std::string &android_address,
+void draw_idle(Ui &ui, const std::string &name, const std::string &status, bool android_enabled,
                bool needs_bonjour, bool installing_bonjour) {
     int w, h;
     SDL_GetRendererOutputSize(ui.renderer, &w, &h);
     SDL_SetRenderDrawColor(ui.renderer, 0, 0, 0, 255);
     SDL_RenderClear(ui.renderer);
 
-    int y = h / 2 - 90;
+    int y = h / 2 - dpi_pixels(ui, 90);
     draw_text(ui, ui.name_font, name, w / 2, y, kName);
     draw_text(ui, ui.body_font, installing_bonjour ? "Downloading or installing Bonjour..." : status,
-              w / 2, y + 86, kStatus);
+              w / 2, y + dpi_pixels(ui, 86), kStatus);
     if (needs_bonjour) {
         for (auto action : {BonjourAction::Install, BonjourAction::Manual}) {
             const bool install = action == BonjourAction::Install;
-            SDL_Rect rect = bonjour_button_rect(w, h, action);
+            if (install && !github_updates_allowed()) continue;
+            SDL_Rect rect = bonjour_button_rect(ui, w, h, action);
             const float hover = install ? ui.bonjour_install_hover : ui.bonjour_manual_hover;
             const int base = install && !installing_bonjour ? 83 : 44;
             const Uint8 shade = static_cast<Uint8>(base + std::lround(40.0f * hover));
             SDL_SetRenderDrawColor(ui.renderer, shade, shade, shade, 255);
             SDL_RenderFillRect(ui.renderer, &rect);
             draw_text(ui, ui.body_font, install ? "Install Bonjour" : "Download manually",
-                      rect.x + rect.w / 2, rect.y + 6, install && installing_bonjour ? kStatus : kName);
+                      rect.x + rect.w / 2, rect.y + dpi_pixels(ui, 6), install && installing_bonjour ? kStatus : kName);
         }
     } else {
         draw_text(ui, ui.body_font, "On your iPhone or iPad, open Control Center, tap Screen Mirroring",
-                  w / 2, y + 132, kHint);
-        draw_text(ui, ui.body_font, u8"and choose \u201c" + name + u8"\u201d.", w / 2, y + 158, kHint);
+                  w / 2, y + dpi_pixels(ui, 132), kHint);
+        draw_text(ui, ui.body_font, u8"and choose \u201c" + name + u8"\u201d.", w / 2, y + dpi_pixels(ui, 158), kHint);
     }
-    if (!android_address.empty()) {
-        std::string hint = "Android: enter " + android_address + ":" + std::to_string(AndroidReceiver::kPort)
-                         + " in OpenMirrorPhone on your phone.";
-        draw_text(ui, ui.body_font, hint, w / 2, y + 194, kHint);
+    if (android_enabled) {
+        draw_text(ui, ui.body_font, "Android: scan the pairing QR in Settings > Android.",
+                  w / 2, y + dpi_pixels(ui, 194), kHint);
     }
 }
 
@@ -241,16 +253,16 @@ void draw_video(Ui &ui) {
         SDL_RenderCopy(ui.renderer, ui.video, nullptr, &dst);
     }
     if (ui.android_content_hidden) {
-        const int panel_w = std::min(w - 40, 520);
-        const int panel_h = 100;
+        const int panel_w = std::min(w, dpi_pixels(ui, 520));
+        const int panel_h = dpi_pixels(ui, 100);
         SDL_Rect panel{(w - panel_w) / 2, (h - panel_h) / 2, panel_w, panel_h};
         SDL_SetRenderDrawBlendMode(ui.renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(ui.renderer, 18, 22, 30, 235);
         SDL_RenderFillRect(ui.renderer, &panel);
-        draw_text(ui, ui.body_font, "The shared app is not visible", w / 2, panel.y + 23,
+        draw_text(ui, ui.body_font, "The shared app is not visible", w / 2, panel.y + dpi_pixels(ui, 23),
                   SDL_Color{245, 245, 245, 255});
         draw_text(ui, ui.body_font, "Open the app you selected on Android to resume mirroring.", w / 2,
-                  panel.y + 55, SDL_Color{190, 195, 205, 255});
+                  panel.y + dpi_pixels(ui, 55), SDL_Color{190, 195, 205, 255});
     }
 }
 
@@ -259,11 +271,12 @@ void draw_screenshot_notice(Ui &ui) {
     int w, h, tw = 0, th = 0;
     SDL_GetRendererOutputSize(ui.renderer, &w, &h);
     if (!ui.body_font || TTF_SizeUTF8(ui.body_font, ui.screenshot_notice.c_str(), &tw, &th) != 0) return;
-    SDL_Rect panel{(w - tw - 36) / 2, h - th - 40, tw + 36, th + 20};
+    const int padding = dpi_pixels(ui, 36);
+    SDL_Rect panel{(w - tw - padding) / 2, h - th - dpi_pixels(ui, 40), tw + padding, th + dpi_pixels(ui, 20)};
     SDL_SetRenderDrawBlendMode(ui.renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ui.renderer, 32, 32, 32, 225);
     SDL_RenderFillRect(ui.renderer, &panel);
-    draw_text(ui, ui.body_font, ui.screenshot_notice, w / 2, panel.y + 10, SDL_Color{255, 255, 255, 255});
+    draw_text(ui, ui.body_font, ui.screenshot_notice, w / 2, panel.y + dpi_pixels(ui, 10), SDL_Color{255, 255, 255, 255});
 }
 
 // "REC" badge in the top-left corner: a red dot and the recorded time, or a
@@ -278,9 +291,10 @@ void draw_rec(Ui &ui, const Recorder &rec) {
         std::snprintf(time, sizeof time, " %02d:%02d", s / 60, s % 60);
         label += time;
     }
-    int tw = 0, th = 20;
+    int tw = 0, th = dpi_pixels(ui, 20);
     if (ui.body_font) TTF_SizeUTF8(ui.body_font, label.c_str(), &tw, &th);
-    const int pad = 8, dot = 12, x = 16, y = 16;
+    const int pad = dpi_pixels(ui, 8), dot = dpi_pixels(ui, 12);
+    const int x = dpi_pixels(ui, 16), y = dpi_pixels(ui, 16);
     SDL_Rect bg{x, y, pad + dot + pad + tw + pad, th + pad};
     SDL_SetRenderDrawBlendMode(ui.renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ui.renderer, 0, 0, 0, 160);
@@ -370,6 +384,7 @@ void print_usage() {
 } // namespace
 
 int main(int argc, char **argv) {
+    const bool github_updates = github_updates_allowed();
     std::string name = load_receiver_name();
     if (name.empty()) name = clean_receiver_name(computer_name());
     bool start_fullscreen = false;
@@ -380,7 +395,8 @@ int main(int argc, char **argv) {
             if (!n.empty()) name = n;
         } else if (!std::strcmp(argv[i], "--after-update") && i + 1 < argc) {
             // Started by the updater: let the old version quit before advertising.
-            wait_for_previous_instance(std::strtoul(argv[++i], nullptr, 10));
+            const auto pid = std::strtoul(argv[++i], nullptr, 10);
+            if (github_updates) wait_for_previous_instance(pid);
         } else if (!std::strcmp(argv[i], "-fs")) {
             start_fullscreen = true;
         } else if (!std::strcmp(argv[i], "-d")) {
@@ -393,6 +409,7 @@ int main(int argc, char **argv) {
     remove_old_update_files();
 
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
@@ -403,7 +420,11 @@ int main(int argc, char **argv) {
     g_android_visibility_event = SDL_RegisterEvents(1);
 
     Ui ui;
-    ui.window = SDL_CreateWindow("OpenMirrorPhone", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1024, 640,
+    SDL_Rect usable{};
+    const bool has_usable_bounds = SDL_GetDisplayUsableBounds(0, &usable) == 0;
+    const int initial_w = has_usable_bounds ? std::min(1024, usable.w) : 1024;
+    const int initial_h = has_usable_bounds ? std::clamp(usable.h - 40, 1, 640) : 640;
+    ui.window = SDL_CreateWindow("OpenMirrorPhone", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, initial_w, initial_h,
                                  SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     ui.renderer = SDL_CreateRenderer(ui.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ui.window || !ui.renderer) {
@@ -419,6 +440,7 @@ int main(int argc, char **argv) {
     SDL_VERSION(&wm.version);
     if (SDL_GetWindowWMInfo(ui.window, &wm)) {
         ui.hwnd = wm.info.win.window;
+        refresh_dpi(ui);
         apply_theme(ui.hwnd); // dark title bar when the dark theme is on
     }
     bool always_on_top = load_setting("always_on_top") == "1";
@@ -462,7 +484,6 @@ int main(int argc, char **argv) {
     if (load_setting("android_support") == "1" && !android_receiver.start()) {
         std::fprintf(stderr, "[android] Android support was enabled but the receiver could not start.\n");
     }
-    const std::string android_address = android_receiver.address();
     const std::string kWaiting = u8"Waiting for a device\u2026";
     const std::string kNoBonjour = "Cannot start: the Apple Bonjour service is required";
     std::string status = kWaiting;
@@ -552,6 +573,7 @@ int main(int argc, char **argv) {
             return true;
         };
         host.android_support_enabled = [&] { return android_receiver.running(); };
+        host.android_pairing_code = [&](const std::string &ip) { return android_receiver.pairing_code(ip); };
         host.set_android_support_enabled = [&](bool enabled) {
             if (enabled) {
                 if (!android_receiver.start()) return false;
@@ -583,21 +605,26 @@ int main(int argc, char **argv) {
     // What's New: if this version differs from the one that ran last, show what
     // changed. The updater leaves the notes in whatsnew.txt; after a manual update
     // (new zip unpacked by hand) they are fetched from GitHub instead.
-    const bool auto_update = load_setting("auto_update") != "0";
-    const std::string last_version = load_setting("last_version");
+    const bool auto_update = github_updates && load_setting("auto_update") != "0";
     std::string whats_new;            // shown once the window is idle
     std::string whats_new_since;      // waiting for the release list to build it
-    if (last_version != OMP_VERSION) {
-        whats_new = read_text_file(whats_new_path());
-        if (!whats_new.empty() || last_version.empty()) save_setting("last_version", OMP_VERSION);
-        else whats_new_since = last_version;
+    if (github_updates) {
+        const std::string last_version = load_setting("last_version");
+        if (last_version != OMP_VERSION) {
+            whats_new = read_text_file(whats_new_path());
+            if (!whats_new.empty() || last_version.empty()) save_setting("last_version", OMP_VERSION);
+            else whats_new_since = last_version;
+        }
+        std::remove(whats_new_path().c_str());
     }
-    std::remove(whats_new_path().c_str());
     bool show_welcome = load_setting("welcome_shown") != "1"; // first launch ever
 
     Release offered;     // newer release to offer once the window is idle
     std::string offered_notes;
-    if (auto_update || !whats_new_since.empty()) fetch_releases_async(FetchPurpose::Startup);
+    if (auto_update || !whats_new_since.empty()) fetch_releases_async();
+    std::future<AndroidDownload> android_lookup;
+    if (load_setting("android_support") == "1") android_lookup = find_android_download_async();
+    AndroidDownload android_offer;
 
     auto newest_update = [](const std::vector<Release> &releases) -> const Release * {
         for (const Release &r : releases) { // newest first
@@ -605,34 +632,17 @@ int main(int argc, char **argv) {
         }
         return nullptr;
     };
-    auto on_releases = [&](const FetchResult &r) {
-        if (r.purpose == FetchPurpose::WhatsNew) {
-            std::string notes = r.ok ? notes_between(r.releases, "", OMP_VERSION) : "";
-            if (notes.empty()) notes = r.ok ? "No release notes have been published yet."
-                                            : "Could not load the release notes: " + r.error + ".";
-            show_whats_new_dialog(ui.hwnd, std::string("What's new in OpenMirrorPhone ") + OMP_VERSION, notes);
-            return;
-        }
-        if (!r.ok) {
-            if (r.purpose == FetchPurpose::CheckNow) {
-                std::string text = "Could not check for updates: " + r.error + ".";
-                MessageBoxW(ui.hwnd, to_wide(text).c_str(), L"OpenMirrorPhone", MB_ICONWARNING);
-            }
-            return;
-        }
+    auto on_releases = [&](const std::vector<Release> &releases) {
         if (!whats_new_since.empty()) {
-            whats_new = notes_between(r.releases, whats_new_since, OMP_VERSION);
+            whats_new = notes_between(releases, whats_new_since, OMP_VERSION);
             whats_new_since.clear();
             save_setting("last_version", OMP_VERSION);
         }
-        const Release *update = newest_update(r.releases);
-        bool skipped = update && r.purpose == FetchPurpose::Startup && load_setting("skip_version") == update->version;
-        if (update && !skipped && (auto_update || r.purpose == FetchPurpose::CheckNow)) {
+        if (!auto_update) return;
+        const Release *update = newest_update(releases);
+        if (update && load_setting("skip_version") != update->version) {
             offered = *update;
-            offered_notes = notes_between(r.releases, OMP_VERSION, update->version);
-        } else if (r.purpose == FetchPurpose::CheckNow) {
-            std::string text = std::string("You have the latest version of OpenMirrorPhone (") + OMP_VERSION + ").";
-            MessageBoxW(ui.hwnd, to_wide(text).c_str(), L"OpenMirrorPhone", MB_ICONINFORMATION);
+            offered_notes = notes_between(releases, OMP_VERSION, update->version);
         }
     };
     // Dialogs about updates wait until nobody is mirroring.
@@ -663,6 +673,12 @@ int main(int argc, char **argv) {
             }
             case UpdateChoice::Later: break;
             }
+            dirty = true;
+        }
+        if (running && !android_offer.url.empty()) {
+            save_setting("android_release_notified", android_offer.version);
+            show_android_update_dialog(ui.hwnd, std::move(android_offer));
+            android_offer = {};
             dirty = true;
         }
     };
@@ -702,7 +718,7 @@ int main(int argc, char **argv) {
                              (SDL_GetWindowFlags(ui.window) & SDL_WINDOW_FULLSCREEN_DESKTOP))
                         toggle_fullscreen(ui);
                 } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT && !ui.showing_video &&
-                           receiver.bonjour_unavailable() &&
+                           github_updates && receiver.bonjour_unavailable() &&
                            bonjour_button_hit(ui, e.button.x, e.button.y, BonjourAction::Install)) {
                     start_bonjour_install();
                     dirty = true;
@@ -747,15 +763,14 @@ int main(int argc, char **argv) {
                         ui.showing_video = false;
                         ui.has_frame = false;
                         ui.android_content_hidden = false;
-                        status = u8"Connection lost, waiting\u2026";
-                        receiver.restart_after_reset();
+                        status = receiver.restart_after_reset() ? u8"Connection lost, waiting\u2026" : kAirPlayFailed;
                         break;
                     }
                     dirty = true;
                 } else if (e.type == g_update_event) {
-                    auto *result = static_cast<FetchResult *>(e.user.data1);
-                    on_releases(*result);
-                    delete result;
+                    const std::unique_ptr<std::vector<Release>> releases(
+                        static_cast<std::vector<Release> *>(e.user.data1));
+                    on_releases(*releases);
                     dirty = true;
                 } else if (e.type == g_android_visibility_event) {
                     ui.android_content_hidden = e.user.code == 0;
@@ -796,7 +811,7 @@ int main(int argc, char **argv) {
         SDL_GetMouseState(&mouse_x, &mouse_y);
         const bool buttons_visible = !ui.showing_video && receiver.bonjour_unavailable();
         const bool pointer_in_window = buttons_visible && SDL_GetMouseFocus() == ui.window;
-        const bool install_hovered = pointer_in_window && !bonjour_install.valid() &&
+        const bool install_hovered = pointer_in_window && github_updates && !bonjour_install.valid() &&
                                      bonjour_button_hit(ui, mouse_x, mouse_y, BonjourAction::Install);
         const bool manual_hovered = pointer_in_window &&
                                     bonjour_button_hit(ui, mouse_x, mouse_y, BonjourAction::Manual);
@@ -821,9 +836,10 @@ int main(int argc, char **argv) {
             dirty = true;
         }
         if (dirty) {
+            refresh_dpi(ui);
             if (ui.showing_video) draw_video(ui);
             else draw_idle(ui, name, receiver.bonjour_unavailable() ? kNoBonjour : status,
-                           android_receiver.running() ? android_address : std::string(), receiver.bonjour_unavailable(),
+                           android_receiver.running(), receiver.bonjour_unavailable(),
                            bonjour_install.valid());
             draw_rec(ui, recorder);
             draw_settings_button(ui);
@@ -831,7 +847,17 @@ int main(int argc, char **argv) {
             SDL_RenderPresent(ui.renderer);
             dirty = false;
         }
-        if (show_welcome || !whats_new.empty() || !offered.version.empty()) show_pending_update_dialogs();
+        if (android_lookup.valid() &&
+            android_lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            auto release = android_lookup.get();
+            auto last_notified = load_setting("android_release_notified");
+            if (last_notified.empty()) last_notified = "0.1.0";
+            if (!release.url.empty() && compare_versions(release.version, last_notified) > 0) {
+                android_offer = std::move(release);
+            }
+        }
+        if (show_welcome || !whats_new.empty() || !offered.version.empty() || !android_offer.url.empty())
+            show_pending_update_dialogs();
     }
 
     if (bonjour_hand_active) SDL_SetCursor(SDL_GetDefaultCursor());

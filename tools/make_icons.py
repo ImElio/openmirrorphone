@@ -327,10 +327,27 @@ def android():
     return c
 
 
+def whats_new():
+    c = Canvas()
+    c.rect(2, 3, 10, 13, 'g')
+    c.rect(2, 3, 9, 12, 'w')
+    c.rect(4, 6, 6, 6, 'B')
+    c.rect(4, 8, 8, 8, 't')
+    c.rect(4, 10, 8, 10, 't')
+    c.rect(4, 12, 6, 12, 'G')
+    # A four-point sparkle sits over the top-right corner of the release notes.
+    c.poly([(11.5, 0), (13, 3), (15, 4.5), (13, 6), (11.5, 8), (10, 6),
+            (7, 4.5), (10, 3)], 'y')
+    c.set(11, 3, 'f')
+    c.set(11, 4, 'w')
+    c.outline()
+    return c
+
+
 ICONS = [('Gear', gear), ('Clock', clock), ('Globe', globe), ('Info', info), ('Check', check),
          ('Monitor', monitor), ('Record', record), ('Stop', stop), ('Folder', folder),
          ('Pencil', pencil), ('Play', play), ('Cross', cross), ('Download', download), ('Skip', skip),
-         ('Camera', camera), ('Keyboard', keyboard), ('Android', android)]
+         ('Camera', camera), ('Keyboard', keyboard), ('Android', android), ('WhatsNew', whats_new)]
 
 
 def write_png(path, width, height, rgba_rows):

@@ -16,6 +16,7 @@
  */
 
 #include "updater.h"
+#include "distribution.h"
 
 #include "network.h"
 
@@ -148,6 +149,21 @@ bool ends_with(const std::string &s, const std::string &suffix) {
     return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+plist_t fetch_release_page(const std::string &url, std::string *error) {
+    std::string json;
+    if (!http_get(url, [&](const char *data, size_t size, uint64_t) {
+            json.append(data, size);
+            return json.size() < 8 * 1024 * 1024;
+        }, error)) return nullptr;
+
+    plist_t root = nullptr;
+    if (plist_from_json(json.data(), static_cast<uint32_t>(json.size()), &root) == PLIST_ERR_SUCCESS && root &&
+        plist_get_node_type(root) == PLIST_ARRAY) return root;
+    if (root) plist_free(root);
+    *error = "unexpected answer from GitHub";
+    return nullptr;
+}
+
 // Markdown release notes → plain text for a read-only edit box.
 std::string plain_notes(const std::string &markdown) {
     std::istringstream in(markdown);
@@ -225,23 +241,12 @@ int compare_versions(const std::string &a, const std::string &b) {
 }
 
 bool fetch_releases(std::vector<Release> *releases, std::string *error) {
-    std::string json;
-    bool ok = http_get(
-        feed_url(),
-        [&](const char *data, size_t size, uint64_t) {
-            json.append(data, size);
-            return json.size() < 8 * 1024 * 1024;
-        },
-        error);
-    if (!ok) return false;
-
-    plist_t root = nullptr;
-    if (plist_from_json(json.data(), static_cast<uint32_t>(json.size()), &root) != PLIST_ERR_SUCCESS || !root ||
-        plist_get_node_type(root) != PLIST_ARRAY) {
-        if (root) plist_free(root);
-        *error = "unexpected answer from GitHub";
+    if (!github_updates_allowed()) {
+        *error = "GitHub updates are unavailable for this installation";
         return false;
     }
+    plist_t root = fetch_release_page(feed_url(), error);
+    if (!root) return false;
     releases->clear();
     for (uint32_t i = 0; i < plist_array_get_size(root); ++i) {
         plist_t r = plist_array_get_item(root, i);
@@ -266,6 +271,47 @@ bool fetch_releases(std::vector<Release> *releases, std::string *error) {
     std::sort(releases->begin(), releases->end(),
               [](const Release &a, const Release &b) { return compare_versions(a.version, b.version) > 0; });
     return true;
+}
+
+bool fetch_latest_android_apk(std::string *version, std::string *url, std::string *error) {
+    constexpr uint32_t page_size = 100;
+    const std::string releases = std::string("https://api.github.com/repos/") + OMP_GITHUB_REPO + "/releases";
+    const std::string downloads = std::string("https://github.com/") + OMP_GITHUB_REPO + "/releases/download/";
+    version->clear();
+    url->clear();
+    for (unsigned page = 1;; ++page) {
+        plist_t root = fetch_release_page(releases + "?per_page=" + std::to_string(page_size) +
+                                         "&page=" + std::to_string(page), error);
+        if (!root) return false;
+        const uint32_t count = plist_array_get_size(root);
+        for (uint32_t i = 0; i < count; ++i) {
+            plist_t release = plist_array_get_item(root, i);
+            if (plist_get_node_type(release) != PLIST_DICT || dict_bool(release, "draft") ||
+                dict_bool(release, "prerelease")) continue;
+            const std::string tag = dict_string(release, "tag_name");
+            if (tag.rfind("android-v", 0) != 0) continue;
+            const std::string candidate = tag.substr(9);
+            if (candidate.empty() || candidate.front() == '.' || candidate.back() == '.' ||
+                candidate.find_first_not_of("0123456789.") != std::string::npos ||
+                (!version->empty() && compare_versions(candidate, *version) <= 0)) continue;
+            const std::string prefix = downloads + tag + "/";
+            plist_t assets = plist_dict_get_item(release, "assets");
+            for (uint32_t j = 0; assets && j < plist_array_get_size(assets); ++j) {
+                plist_t asset = plist_array_get_item(assets, j);
+                const std::string link = dict_string(asset, "browser_download_url");
+                if (!ends_with(dict_string(asset, "name"), "-android.apk") ||
+                    link.rfind(prefix, 0) != 0 || !ends_with(link, ".apk")) continue;
+                *version = candidate;
+                *url = link;
+                break;
+            }
+        }
+        plist_free(root);
+        if (count < page_size) break;
+    }
+    if (!url->empty()) return true;
+    *error = "no stable Android APK is available";
+    return false;
 }
 
 std::string notes_between(const std::vector<Release> &releases, const std::string &after,
@@ -308,6 +354,10 @@ bool download_file(const std::string &url, const std::wstring &path,
 }
 
 bool install_update(const std::wstring &zip_path, const std::string &version, std::string *error) {
+    if (!github_updates_allowed()) {
+        *error = "This installation cannot update application files";
+        return false;
+    }
     std::wstring dir = app_dir();
     std::wstring staging = zip_path + L".files";
     DWORD ignored = 0;
@@ -404,6 +454,7 @@ bool install_update(const std::wstring &zip_path, const std::string &version, st
 }
 
 void remove_old_update_files() {
+    if (!github_updates_allowed()) return;
     std::wstring dir = app_dir();
     std::vector<std::wstring> files;
     list_files(dir, L"", &files, false); // the package is flat; never walk e.g. all of Downloads

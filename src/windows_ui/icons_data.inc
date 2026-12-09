@@ -328,3 +328,21 @@ ICON(Android,
     "................"
     "................"
 )
+ICON(WhatsNew,
+    "..........kyk..."
+    "..........kyk..."
+    "..kkkkkkkkyyyk.."
+    ".kwwwwwwwyyfyyk."
+    ".kwwwwwyyyywyyyk"
+    ".kwwwwwwwyyyyyk."
+    ".kwwBBBwwwyyyk.."
+    ".kwwwwwwwwgyk..."
+    ".kwwtttttwgk...."
+    ".kwwwwwwwwgk...."
+    ".kwwtttttwgk...."
+    ".kwwwwwwwwgk...."
+    ".kwwGGGwwwgk...."
+    ".kgggggggggk...."
+    "..kkkkkkkkk....."
+    "................"
+)

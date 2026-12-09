@@ -18,10 +18,14 @@
 #pragma once
 
 #include <winsock2.h>
+#include <openssl/ssl.h>
+#include <array>
 
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -45,6 +49,7 @@ public:
     void stop();
     bool running() const { return running_.load(); }
     std::string address() const;
+    std::string pairing_code(const std::string &ip) const;
     static constexpr unsigned short kPort = 24862;
 
 private:
@@ -57,10 +62,14 @@ private:
     CanAccept can_accept_;
     StreamEvent event_;
     VisibilityEvent visibility_event_;
+    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> tls_{nullptr, SSL_CTX_free};
+    std::array<uint8_t, 16> pairing_key_{};
+    std::string certificate_fingerprint_;
     std::atomic<bool> running_{false};
     std::atomic<bool> active_stream_{false};
     std::atomic<SOCKET> listener_{INVALID_SOCKET};
-    std::atomic<SOCKET> client_{INVALID_SOCKET};
+    std::mutex client_mutex_;
+    SOCKET client_ = INVALID_SOCKET; // Closed by the receiver thread.
     std::thread thread_;
     bool winsock_started_ = false;
 };
