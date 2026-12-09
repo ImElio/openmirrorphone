@@ -34,7 +34,8 @@ struct SwrContext;
 // Records the mirrored screen to MP4. The H.264 stream is remuxed as it arrives
 // (no re-encoding); AirPlay audio (AAC-ELD when mirroring) is re-encoded to
 // AAC-LC, which every player handles.
-// Both tracks are timed from the sender's NTP timestamps, so they stay in sync.
+// AirPlay tracks use the sender's NTP timestamps. Android PCM advances by sample
+// count after aligning its first block to the receiver's monotonic clock.
 //
 // A file can only start on an IDR frame. The packets since the last IDR are
 // kept in memory, so a recording starts at once from that frame instead of
@@ -55,6 +56,7 @@ public:
     void video(const uint8_t *data, int size, uint64_t ntp_ns, bool h265);
     void audio(unsigned char ct, const uint8_t *data, int size, uint64_t ntp_ns);
     // Android playback capture: 44.1 kHz stereo signed 16-bit PCM.
+    // monotonic_ns is the time the receiver finished reading the block.
     void audio_pcm(const uint8_t *data, int size, uint64_t monotonic_ns);
     void reset(); // the stream restarted: the cached frames no longer decode
 

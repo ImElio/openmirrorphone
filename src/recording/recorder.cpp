@@ -317,8 +317,11 @@ void Recorder::audio_pcm(const uint8_t *data, int size, uint64_t monotonic_ns) {
     }
 
     const float *planes[kChannels] = {pcm_[0].data(), pcm_[1].data()};
-    const int64_t start =
-        av_rescale_q(static_cast<int64_t>(monotonic_ns - base_ns_), kNanoseconds, {1, kSampleRate});
+    // Android sends an ordered PCM stream over TCP. Packet arrival can bunch up
+    // behind video, so use it only to align the first block. The timestamp is
+    // taken after reading the block, so subtract its sample duration.
+    const int64_t start = next_sample_ >= 0 ? next_sample_
+        : av_rescale_q(static_cast<int64_t>(monotonic_ns - base_ns_), kNanoseconds, {1, kSampleRate}) - samples;
     push_audio_locked(planes, samples, start);
 }
 
