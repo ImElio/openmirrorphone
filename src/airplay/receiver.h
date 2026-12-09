@@ -47,7 +47,7 @@ public:
     // Drops a connected device. UI thread only.
     bool rename(const std::string &name);
     // Restart the HTTP/RTSP server after the client dropped. UI thread only.
-    void restart_after_reset();
+    bool restart_after_reset();
 
     void set_debug_log(bool on) { debug_log_ = on; }
 

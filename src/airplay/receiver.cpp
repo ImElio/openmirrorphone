@@ -245,7 +245,10 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     cbs.get_custom_profile = on_get_custom_profile;
 
     raop_ = raop_init(&cbs);
-    if (!raop_) return false;
+    if (!raop_) {
+        stop();
+        return false;
+    }
     raop_set_log_callback(raop_, on_log, this);
     raop_set_log_level(raop_, debug_log_ ? LOGGER_DEBUG : LOGGER_INFO);
     // nohold = 1: a new device takes over the screen instead of being refused.
@@ -253,6 +256,7 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
         std::fprintf(stderr, "Failed to initialise the AirPlay core\n");
         std::free(raop_); // half-initialised: raop_destroy would touch missing members
         raop_ = nullptr;
+        stop();
         return false;
     }
     raop_set_plist(raop_, "width", 1920);
@@ -266,6 +270,7 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     unsigned short port = raop_get_port(raop_);
     if (raop_start_httpd(raop_, &port) < 0) {
         std::fprintf(stderr, "Failed to start the AirPlay server\n");
+        stop();
         return false;
     }
     raop_set_port(raop_, port);
@@ -274,6 +279,7 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     if ((err = dnssd_register_raop(dnssd_, port)) || (err = dnssd_register_airplay(dnssd_, port))) {
         bonjour_unavailable_ = err == kDNSServiceErr_ServiceNotRunning;
         std::fprintf(stderr, "Bonjour registration failed, error %d\n", err);
+        stop();
         return false;
     }
     std::fprintf(stderr, "AirPlay receiver \"%s\" listening on port %u (device id %s)\n", name.c_str(), port,
@@ -281,15 +287,20 @@ bool Receiver::start(const std::string &name, const std::string &mac, const std:
     return true;
 }
 
-void Receiver::restart_after_reset() {
-    if (!raop_) return;
+bool Receiver::restart_after_reset() {
+    if (!raop_) return false;
     raop_stop_httpd(raop_);
     raop_remove_known_connections(raop_);
     video_.reset();
     audio_.flush();
-    unsigned short port = raop_get_port(raop_);
-    raop_start_httpd(raop_, &port);
-    raop_set_port(raop_, port);
+    const unsigned short advertised_port = raop_get_port(raop_);
+    unsigned short port = advertised_port;
+    if (raop_start_httpd(raop_, &port) > 0 && port == advertised_port) return true;
+
+    // The old port may no longer be available. Recreate the server and its
+    // Bonjour records together so clients discover the new listening port.
+    stop();
+    return start(name_, mac_, key_file_);
 }
 
 void Receiver::stop() {
